@@ -42,10 +42,11 @@ public final class GitHubSource: ReleaseSource {
                                           headers: ["Accept": "application/vnd.github+json"])
             guard s == 200 else { throw s == 404 ? FP82Error.notFound : URLError(.badServerResponse) }
             let releases = try JSONDecoder().decode([Release].self, from: list)
-            guard let url = releases.first(where: { !$0.draft && !$0.prerelease })?.assets
-                    .first(where: { $0.name == Manifest.macFileName }).flatMap({ URL(string: $0.browser_download_url) })
-                    ?? releases.lazy.filter({ !$0.draft && !$0.prerelease })
-                    .compactMap({ $0.assets.first { $0.name == Manifest.macFileName } }).first.flatMap({ URL(string: $0.browser_download_url) })
+            // Newest full release with Mac files; until there is one, the newest pre-release with Mac files (testing).
+            func macManifest(_ r: Release) -> URL? { r.assets.first { $0.name == Manifest.macFileName }.flatMap { URL(string: $0.browser_download_url) } }
+            let published = releases.filter { !$0.draft }
+            guard let url = published.lazy.filter({ !$0.prerelease }).compactMap(macManifest).first
+                    ?? published.lazy.compactMap(macManifest).first
             else { throw FP82Error.notFound }
             (data, status) = try await get(url)
         }
