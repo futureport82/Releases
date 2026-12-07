@@ -214,6 +214,7 @@ struct SplashView: View {
             }
             .frame(width: 296, alignment: .trailing).at(328, 368)
             Text(model.versionText).foregroundColor(Color(hex: 0x333333)).at(328, 400)
+            if !model.releases.isEmpty { releaseMenu.frame(width: 296, alignment: .trailing).at(328, 397) }
 
             Rectangle().stroke(.black, lineWidth: 1).frame(width: 640, height: 420).allowsHitTesting(false)
         }
@@ -227,6 +228,21 @@ struct SplashView: View {
             }
         }
         .frame(width: 640, height: 420)
+    }
+
+    /// Picks which release to install: the latest by default, or any other release with Mac files.
+    var releaseMenu: some View {
+        Menu {
+            Button("Latest") { model.choose(nil) }
+            Divider()
+            ForEach(model.releases, id: \.self) { r in
+                Button(r.prerelease ? "\(r.name) (test)" : r.name) { model.choose(r.tag) }
+            }
+        } label: {
+            Text("Release: \(model.chosenName) \u{25BE}").font(Fonts.regular).foregroundColor(.black)
+        }
+        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+        .disabled(model.busy)
     }
 }
 

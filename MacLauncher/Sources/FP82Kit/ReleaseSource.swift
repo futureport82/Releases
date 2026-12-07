@@ -7,8 +7,15 @@ public protocol ReleaseSource {
     func read(_ m: Manifest, _ a: AssetRef, offset: Int64, length: Int) async throws -> Data
 }
 
+/// A GitHub release that has Mac files, for the launcher's release menu.
+public struct ReleaseInfo: Hashable, Sendable {
+    public let tag: String, name: String, prerelease: Bool
+}
+
 public final class GitHubSource: ReleaseSource {
-    let repo: String, tag: String?
+    let repo: String
+    /// nil follows the latest release; set it to install one release instead.
+    public var tag: String?
     let session: URLSession
 
     /// `tag` pins one release (pre-releases included) instead of following the latest one.
@@ -28,6 +35,18 @@ public final class GitHubSource: ReleaseSource {
         for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
         let (data, resp) = try await session.data(for: req)
         return (data, (resp as? HTTPURLResponse)?.statusCode ?? 0)
+    }
+
+    /// Every published release that has Mac files, newest first.
+    public func macReleases() async throws -> [ReleaseInfo] {
+        struct Asset: Decodable { var name: String }
+        struct Release: Decodable { var tag_name: String; var name: String?; var draft: Bool; var prerelease: Bool; var assets: [Asset] }
+        let (data, s) = try await get(URL(string: "https://api.github.com/repos/\(repo)/releases?per_page=50")!,
+                                      headers: ["Accept": "application/vnd.github+json"])
+        guard s == 200 else { throw URLError(.badServerResponse) }
+        return try JSONDecoder().decode([Release].self, from: data)
+            .filter { !$0.draft && $0.assets.contains { $0.name == Manifest.macFileName } }
+            .map { ReleaseInfo(tag: $0.tag_name, name: ($0.name ?? "").isEmpty ? $0.tag_name : $0.name!, prerelease: $0.prerelease) }
     }
 
     /// The newest published release that has a Mac manifest. Usually that's "Latest"; if the latest release has no Mac

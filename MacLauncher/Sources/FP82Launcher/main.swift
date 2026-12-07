@@ -34,7 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let f = w.frame
             w.setFrame(NSRect(x: f.midX - size.width / 2, y: f.midY - size.height / 2, width: size.width, height: size.height), display: true)
         }
-        model.run()
+        model.run(); model.loadReleases()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
