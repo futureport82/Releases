@@ -18,6 +18,7 @@ final class LauncherModel: ObservableObject {
     @Published var canInstall = false       // first install waits for the Install button
     var installConfirmed = false
     @Published var versionText = ""
+    @Published var buildText = ""
     // Release menu: nil follows the latest release; testers can pick another one.
     @Published var releases: [ReleaseInfo] = []
     @Published var chosenTag: String?
@@ -73,8 +74,10 @@ final class LauncherModel: ObservableObject {
         self.canRetry = canRetry
         self.canInstall = canInstall
         let m = updater.installedManifest
-        versionText = updater.installedVersion == nil ? "Not installed"
-            : m?.release.map { "Version \($0) (build \(updater.installedVersion!))" } ?? "Installed build: \(updater.installedVersion!)"
+        let launcher = "Launcher \(SelfUpdater.currentVersion)"
+        versionText = updater.installedVersion == nil ? "Game not installed · \(launcher)"
+            : "Game \(m?.release ?? updater.installedVersion!) · \(launcher)"
+        buildText = updater.installedVersion.map { "Game files from release \($0)" } ?? ""
     }
 
     func startSetup(_ heading: String, _ amount: String) {
