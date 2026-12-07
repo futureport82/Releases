@@ -42,7 +42,7 @@ final class LauncherModel: ObservableObject {
         if let dir = arg("--dir") {            // dev/test: a folder of builder output instead of GitHub
             source = DirectorySource(root: URL(fileURLWithPath: dir), tag: arg("--tag") ?? "")
         } else {
-            source = GitHubSource(repo: arg("--repo") ?? Self.defaultRepo, tag: arg("--tag"))
+            source = GitHubSource(repo: arg("--repo") ?? Self.defaultRepo, tag: arg("--tag") ?? Bundle.main.object(forInfoDictionaryKey: "FP82ReleaseTag") as? String)  // test builds pin their release
         }
         movieKey = Bundle.main.url(forResource: "movie", withExtension: "key")
             .flatMap { try? String(contentsOf: $0, encoding: .utf8) }
