@@ -221,7 +221,7 @@ struct SplashView: View {
                 else { RetroButton(width: 106, isDefault: true, action: model.play) { Text("Play") }.disabled(!model.canPlay) }
             }
             .frame(width: 296, alignment: .trailing).at(328, 368)
-            Text(model.versionText).foregroundColor(Color(hex: 0x333333)).at(328, 399)
+            Text(model.versionText).foregroundColor(Color(hex: 0x333333)).help(model.buildText).at(328, 399)
 
             Rectangle().stroke(.black, lineWidth: 1).frame(width: 640, height: 420).allowsHitTesting(false)
         }
@@ -255,10 +255,6 @@ struct SplashView: View {
             item.state = model.chosenTag == tag ? .on : .off
             menu.addItem(item)
         }
-        let version = NSMenuItem(title: "Launcher \(SelfUpdater.currentVersion)", action: nil, keyEquivalent: "")
-        version.isEnabled = false
-        menu.addItem(version)
-        menu.addItem(.separator())
         add("Latest", nil)
         menu.addItem(.separator())
         for r in model.releases { add(r.label, r.tag) }
