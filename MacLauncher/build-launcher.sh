@@ -25,7 +25,7 @@ BIN="$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN/FP82Launcher" "$APP/Contents/MacOS/Futureport82Launcher"
-cp "$ASSETS/splash.png" "$ASSETS/setup_bg.png" "$ASSETS/ms_sans_serif.ttf" "$ASSETS/ms_sans_serif_bold.ttf" "$ASSETS/funfacts.txt" "$APP/Contents/Resources/"
+cp "$ASSETS/splash.png" "$ASSETS/setup_bg.png" "$ASSETS/ms_sans_serif.ttf" "$ASSETS/ms_sans_serif_bold.ttf" "$ASSETS/funfacts.txt" "$ASSETS/AppIcon.icns" "$APP/Contents/Resources/"
 if [ -n "${MOVIE_KEY:-}" ]; then
     cp "$MOVIE_KEY" "$APP/Contents/Resources/movie.key"
 else
@@ -40,13 +40,15 @@ cat > "$APP/Contents/Info.plist" <<EOF
     <key>CFBundleIdentifier</key><string>dev.futurecorps.Futureport82Launcher</string>
     <key>CFBundleName</key><string>Futureport82 Launcher</string>
     <key>CFBundleDisplayName</key><string>Futureport '82</string>
+    <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>$VERSION</string>
     <key>CFBundleVersion</key><string>$VERSION</string>
     <key>LSMinimumSystemVersion</key><string>13.0</string>
     <key>LSApplicationCategoryType</key><string>public.app-category.games</string>
     <key>NSHighResolutionCapable</key><true/>
-</dict>
+${PIN_TAG:+    <key>FP82ReleaseTag</key><string>$PIN_TAG</string>
+}</dict>
 </plist>
 EOF
 

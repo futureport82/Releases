@@ -44,3 +44,5 @@ to catch build breaks.
 
 `--plan` prints what would be downloaded, and `--repair` re-checks every file. Without `--dir`, `--tag` installs
 from that GitHub release (pre-releases too) instead of the latest one; the launcher app takes the same `--tag`.
+
+To make a test launcher that installs from one pre-release when double-clicked (no `--tag` needed), add `PIN_TAG=<tag>` to the release command. Leave it out for real releases, so the launcher keeps following the latest release.
