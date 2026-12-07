@@ -15,16 +15,27 @@ Written in Swift/SwiftUI with no outside dependencies; runs on macOS 13 or later
 - `Sources/fp82-update` is a command-line version for testing.
 - `Assets` holds the launcher art, fonts (see `FONTS.txt`) and fun facts, copied from the Windows launcher.
 
-## Building
+## Building and releasing
 
-    MOVIE_KEY=/path/to/movie-mac.key VERSION=1.0.0 ./build-launcher.sh
+Release launchers are built, signed and notarized on a Mac that has the Developer ID certificate,
+so no signing secrets live on GitHub.
 
-This makes `build/Futureport82 Launcher.app`. It signs with the first "Developer ID Application"
-certificate in your keychain (or `SIGN_IDENTITY=...`), or ad-hoc if there's none. The movie key is never
-committed; without it the launcher can't install the game's movies.
+Once per Mac, save the notary key (an App Store Connect API key) in the keychain:
 
-The `Mac launcher` GitHub workflow builds the same app on every pull request and on `main`, and signs and
-notarizes it once the secrets listed at the top of `.github/workflows/mac-launcher.yml` are set.
+    xcrun notarytool store-credentials fp82-notary --key AuthKey_<KEYID>.p8 --key-id <KEYID> --issuer <ISSUER ID>
+
+Then, for each launcher release:
+
+    MOVIE_KEY=/path/to/movie-mac.key VERSION=1.0.0 UPLOAD_TAG=<release tag> ./build-launcher.sh
+
+This builds `build/Futureport82 Launcher.app`, signs it with the first "Developer ID Application"
+certificate in the keychain (or `SIGN_IDENTITY=...`), has Apple notarize it, zips it as
+`build/Futureport82Launcher-Mac.zip` and uploads that to the release. Leave out `UPLOAD_TAG` to only build.
+Without a Developer ID it's ad-hoc signed and not notarized, which is fine for testing. The movie key is
+never committed; without it the launcher can't install the game's movies.
+
+The `Mac launcher` GitHub workflow builds an unsigned test copy on every pull request and on `main`,
+to catch build breaks.
 
 ## Testing without GitHub
 
