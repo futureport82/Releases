@@ -255,6 +255,10 @@ struct SplashView: View {
             item.state = model.chosenTag == tag ? .on : .off
             menu.addItem(item)
         }
+        let version = NSMenuItem(title: "Launcher \(SelfUpdater.currentVersion)", action: nil, keyEquivalent: "")
+        version.isEnabled = false
+        menu.addItem(version)
+        menu.addItem(.separator())
         add("Latest", nil)
         menu.addItem(.separator())
         for r in model.releases { add(r.label, r.tag) }
