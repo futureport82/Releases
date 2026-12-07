@@ -96,6 +96,10 @@ final class LauncherModel: ObservableObject {
                 // Offline or GitHub unreachable: play what's already installed.
                 if gameInstalled { setState("Couldn't check for updates.", "You can still play the version you have installed.", canPlay: true, canRetry: true); return }
                 throw e
+            } catch FP82Error.notFound where gameInstalled && updater.installedVersion != nil {
+                // No release has a Mac build (yet): nothing to update to, so play what's installed.
+                setState("Ready to play.", repair ? "There's no release to check the files against yet." : "", canPlay: true, canRetry: repair)
+                return
             }
             let plan = try await updater.plan(manifest: manifest, repair: repair)
             if plan.upToDate && updater.installedVersion == manifest.version {
