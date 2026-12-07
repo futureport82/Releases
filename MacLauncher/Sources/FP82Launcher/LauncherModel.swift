@@ -114,7 +114,7 @@ final class LauncherModel: ObservableObject {
 
     var chosenName: String {
         guard let tag = chosenTag else { return "Latest" }
-        return releases.first { $0.tag == tag }?.name ?? tag
+        return releases.first { $0.tag == tag }?.label ?? tag
     }
 
     func update(repair: Bool) async {

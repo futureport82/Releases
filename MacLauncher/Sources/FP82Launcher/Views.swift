@@ -208,7 +208,9 @@ struct SplashView: View {
 
             Text("Futureport Information Center").font(Fonts.bold).at(20, 353)
             Text("Future World Entrance").at(20, 372)
-            Text("Kiosk 7").at(20, 391)
+            // The release menu (easter egg) takes the "Kiosk 7" line, where there's room for a long name.
+            if (showReleases || model.chosenTag != nil) && !model.releases.isEmpty { releaseMenu.at(20, 391) }
+            else { Text("Kiosk 7").at(20, 391) }
 
             Text(model.status).lineLimit(1).truncationMode(.tail).frame(width: 296, alignment: .leading).at(328, 348)
             HStack(spacing: 8) {
@@ -220,7 +222,6 @@ struct SplashView: View {
             }
             .frame(width: 296, alignment: .trailing).at(328, 368)
             Text(model.versionText).foregroundColor(Color(hex: 0x333333)).at(328, 399)
-            if (showReleases || model.chosenTag != nil) && !model.releases.isEmpty { releaseMenu.frame(width: 296, alignment: .trailing).at(328, 399) }
 
             Rectangle().stroke(.black, lineWidth: 1).frame(width: 640, height: 420).allowsHitTesting(false)
         }
@@ -256,7 +257,7 @@ struct SplashView: View {
         }
         add("Latest", nil)
         menu.addItem(.separator())
-        for r in model.releases { add(r.prerelease ? "\(r.name) (test)" : r.name, r.tag) }
+        for r in model.releases { add(r.label, r.tag) }
         menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
     }
 }
