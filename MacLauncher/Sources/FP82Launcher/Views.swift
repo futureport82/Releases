@@ -212,10 +212,11 @@ struct SplashView: View {
 
             Text(model.status).lineLimit(1).truncationMode(.tail).frame(width: 296, alignment: .leading).at(328, 348)
             HStack(spacing: 8) {
-                if !model.busy { RetroButton(width: 78, action: { model.run(repair: true) }) { Text("Repair") } }
+                if !model.busy && model.gameInstalled { RetroButton(width: 78, action: { model.run(repair: true) }) { Text("Repair") } }
                 if model.busy { RetroButton(width: 96, action: model.cancel) { Text("Cancel") } }
                 if model.canRetry { RetroButton(width: 96, action: { model.run() }) { Text("Check again") } }
-                RetroButton(width: 106, isDefault: true, action: model.play) { Text("Play") }.disabled(!model.canPlay)
+                if model.canInstall { RetroButton(width: 106, isDefault: true, action: model.install) { Text("Install") } }
+                else { RetroButton(width: 106, isDefault: true, action: model.play) { Text("Play") }.disabled(!model.canPlay) }
             }
             .frame(width: 296, alignment: .trailing).at(328, 368)
             Text(model.versionText).foregroundColor(Color(hex: 0x333333)).at(328, 399)

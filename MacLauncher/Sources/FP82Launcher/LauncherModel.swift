@@ -15,6 +15,8 @@ final class LauncherModel: ObservableObject {
     @Published var busy = false
     @Published var canPlay = false
     @Published var canRetry = false
+    @Published var canInstall = false       // first install waits for the Install button
+    var installConfirmed = false
     @Published var versionText = ""
     // Release menu: nil follows the latest release; testers can pick another one.
     @Published var releases: [ReleaseInfo] = []
@@ -62,13 +64,14 @@ final class LauncherModel: ObservableObject {
 
     var gameInstalled: Bool { updater.installedApp != nil }
 
-    func setState(_ status: String, _ detail: String = "", busy: Bool = false, canPlay: Bool = false, canRetry: Bool = false) {
+    func setState(_ status: String, _ detail: String = "", busy: Bool = false, canPlay: Bool = false, canRetry: Bool = false, canInstall: Bool = false) {
         self.busy = busy
         if !busy { showSetup = false }
         self.status = status
         self.detail = detail
         self.canPlay = canPlay
         self.canRetry = canRetry
+        self.canInstall = canInstall
         let m = updater.installedManifest
         versionText = updater.installedVersion == nil ? "Not installed"
             : m?.release.map { "Version \($0) (build \(updater.installedVersion!))" } ?? "Installed build: \(updater.installedVersion!)"
@@ -90,6 +93,11 @@ final class LauncherModel: ObservableObject {
     }
 
     func cancel() { task?.cancel() }
+
+    func install() {
+        installConfirmed = true
+        run()
+    }
 
     func loadReleases() {
         guard let github = source as? GitHubSource else { return }
@@ -125,6 +133,11 @@ final class LauncherModel: ObservableObject {
                 return
             }
             let plan = try await updater.plan(manifest: manifest, repair: repair)
+            if updater.installedVersion == nil && !installConfirmed {
+                // Don't start a big download unasked (this also leaves time to pick another release).
+                setState("Ready to install.", "The game is a \(Self.size(plan.downloadBytes)) download.", canInstall: true)
+                return
+            }
             if plan.upToDate && updater.installedVersion == manifest.version {
                 setState(repair ? "Ready to play. All files checked out fine." : "Ready to play.", canPlay: true)
                 return
