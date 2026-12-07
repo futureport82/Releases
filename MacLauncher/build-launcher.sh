@@ -1,0 +1,56 @@
+#!/bin/bash
+# Builds "Futureport82 Launcher.app" (universal: Apple Silicon and Intel) and the fp82-update test tool into build/.
+#   MOVIE_KEY=/path/to/movie-mac.key  the Mac movie key (never committed); without it the launcher can't install movies
+#   VERSION=1.0.0                     launcher version
+#   SIGN_IDENTITY=...                 default: the first "Developer ID Application" certificate, else ad-hoc ("-")
+set -euo pipefail
+cd "$(dirname "$0")"
+
+VERSION="${VERSION:-1.0.0}"
+OUT="${OUT:-build}"
+ASSETS="${ASSETS:-Assets}"
+APP="$OUT/Futureport82 Launcher.app"
+if [ -z "${SIGN_IDENTITY:-}" ]; then
+    SIGN_IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null | sed -n 's/.*"\(Developer ID Application: [^"]*\)".*/\1/p' | head -1)"
+    SIGN_IDENTITY="${SIGN_IDENTITY:--}"
+fi
+
+swift build -c release --arch arm64 --arch x86_64
+BIN="$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)"
+
+rm -rf "$APP"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+cp "$BIN/FP82Launcher" "$APP/Contents/MacOS/Futureport82Launcher"
+cp "$ASSETS/splash.png" "$ASSETS/setup_bg.png" "$ASSETS/ms_sans_serif.ttf" "$ASSETS/ms_sans_serif_bold.ttf" "$ASSETS/funfacts.txt" "$APP/Contents/Resources/"
+if [ -n "${MOVIE_KEY:-}" ]; then
+    cp "$MOVIE_KEY" "$APP/Contents/Resources/movie.key"
+else
+    echo "warning: no MOVIE_KEY given; this launcher can't install encrypted movies" >&2
+fi
+cat > "$APP/Contents/Info.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleExecutable</key><string>Futureport82Launcher</string>
+    <key>CFBundleIdentifier</key><string>dev.futurecorps.Futureport82Launcher</string>
+    <key>CFBundleName</key><string>Futureport82 Launcher</string>
+    <key>CFBundleDisplayName</key><string>Futureport '82</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>$VERSION</string>
+    <key>CFBundleVersion</key><string>$VERSION</string>
+    <key>LSMinimumSystemVersion</key><string>13.0</string>
+    <key>LSApplicationCategoryType</key><string>public.app-category.games</string>
+    <key>NSHighResolutionCapable</key><true/>
+</dict>
+</plist>
+EOF
+
+if [ "$SIGN_IDENTITY" = "-" ]; then
+    codesign --force --sign - "$APP"
+else
+    codesign --force --options runtime --timestamp --sign "$SIGN_IDENTITY" "$APP"
+fi
+codesign --verify --strict "$APP"
+cp "$BIN/fp82-update" "$OUT/"
+echo "Built: $APP (signed with: $SIGN_IDENTITY)"

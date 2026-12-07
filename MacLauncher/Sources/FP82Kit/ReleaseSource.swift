@@ -1,0 +1,85 @@
+import Foundation
+
+/// Where manifests and assets come from: GitHub Releases, or a local folder of builder output for testing.
+public protocol ReleaseSource {
+    func latestManifest() async throws -> Manifest
+    /// Exactly `length` bytes of an asset, starting at `offset`.
+    func read(_ m: Manifest, _ a: AssetRef, offset: Int64, length: Int) async throws -> Data
+}
+
+public final class GitHubSource: ReleaseSource {
+    let repo: String
+    let session: URLSession
+
+    public init(repo: String) {
+        self.repo = repo
+        let c = URLSessionConfiguration.default
+        c.timeoutIntervalForRequest = 60
+        c.timeoutIntervalForResource = 30 * 60
+        c.httpAdditionalHeaders = ["User-Agent": "Futureport82-MacLauncher/1.0"]
+        c.urlCache = nil
+        session = URLSession(configuration: c)
+    }
+
+    func get(_ url: URL, headers: [String: String] = [:]) async throws -> (Data, Int) {
+        var req = URLRequest(url: url)
+        for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
+        let (data, resp) = try await session.data(for: req)
+        return (data, (resp as? HTTPURLResponse)?.statusCode ?? 0)
+    }
+
+    /// The newest published release that has a Mac manifest. Usually that's "Latest"; if the latest release has no Mac
+    /// build (yet), the GitHub API finds the newest one that does.
+    public func latestManifest() async throws -> Manifest {
+        var (data, status) = try await get(URL(string: "https://github.com/\(repo)/releases/latest/download/\(Manifest.macFileName)")!)
+        if status == 404 {
+            struct Asset: Decodable { var name: String; var browser_download_url: String }
+            struct Release: Decodable { var draft: Bool; var prerelease: Bool; var assets: [Asset] }
+            let (list, s) = try await get(URL(string: "https://api.github.com/repos/\(repo)/releases?per_page=30")!,
+                                          headers: ["Accept": "application/vnd.github+json"])
+            guard s == 200 else { throw s == 404 ? FP82Error.notFound : URLError(.badServerResponse) }
+            let releases = try JSONDecoder().decode([Release].self, from: list)
+            guard let url = releases.first(where: { !$0.draft && !$0.prerelease })?.assets
+                    .first(where: { $0.name == Manifest.macFileName }).flatMap({ URL(string: $0.browser_download_url) })
+                    ?? releases.lazy.filter({ !$0.draft && !$0.prerelease })
+                    .compactMap({ $0.assets.first { $0.name == Manifest.macFileName } }).first.flatMap({ URL(string: $0.browser_download_url) })
+            else { throw FP82Error.notFound }
+            (data, status) = try await get(url)
+        }
+        guard status == 200 else { throw status == 404 ? FP82Error.notFound : URLError(.badServerResponse) }
+        var m = try Manifest.decode(data)
+        if m.repo.isEmpty { m.repo = repo }
+        return m
+    }
+
+    public func read(_ m: Manifest, _ a: AssetRef, offset: Int64, length: Int) async throws -> Data {
+        guard length > 0 else { return Data() }
+        let (data, status) = try await get(m.assetURL(a), headers: ["Range": "bytes=\(offset)-\(offset + Int64(length) - 1)"])
+        switch status {
+        case 206 where data.count == length: return data
+        case 200 where data.count >= Int(offset) + length: return data.subdata(in: Int(offset)..<Int(offset) + length)   // Range ignored
+        case 404: throw FP82Error.message("A file of this release is missing from the server (\(a.name)). Please try again later.")
+        default: throw URLError(.networkConnectionLost)
+        }
+    }
+}
+
+/// A folder laid out like builder output: root/<tag>/manifest-mac.json and root/<tag>/assets/<name>.
+public final class DirectorySource: ReleaseSource {
+    let root: URL, tag: String
+
+    public init(root: URL, tag: String) { self.root = root; self.tag = tag }
+
+    public func latestManifest() async throws -> Manifest {
+        try Manifest.decode(Data(contentsOf: root.appendingPathComponent(tag).appendingPathComponent(Manifest.macFileName)))
+    }
+
+    public func read(_ m: Manifest, _ a: AssetRef, offset: Int64, length: Int) async throws -> Data {
+        let h = try FileHandle(forReadingFrom: root.appendingPathComponent(a.tag).appendingPathComponent("assets").appendingPathComponent(a.name))
+        defer { try? h.close() }
+        try h.seek(toOffset: UInt64(offset))
+        let d = try h.read(upToCount: length) ?? Data()
+        guard d.count == length else { throw FP82Error.corrupt("Incomplete download of \(a.name)") }
+        return d
+    }
+}
