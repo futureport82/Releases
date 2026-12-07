@@ -1,13 +1,5 @@
-# Builds the Mac launcher. Signing and notarization run only when their secrets exist;
-# without them the app is ad-hoc signed, which is fine for testing but shows a Gatekeeper warning.
-#
-# Repository secrets (Settings > Secrets and variables > Actions):
-#   MAC_CERT_P12        base64 of the "Developer ID Application" certificate exported as .p12
-#   MAC_CERT_PASSWORD   the .p12's password
-#   MOVIE_KEY           contents of the Mac movie key file (32 bytes, base64)
-#   NOTARY_KEY          contents of an App Store Connect API key (.p8)
-#   NOTARY_KEY_ID       that key's ID
-#   NOTARY_ISSUER_ID    the App Store Connect issuer ID
+# Checks that the Mac launcher builds and its movie decryption works. The build is ad-hoc signed and has no movie key,
+# so it's for testing only: release launchers are signed and notarized on Nick's Mac with build-launcher.sh.
 name: Mac launcher
 
 on:
@@ -17,11 +9,6 @@ on:
     branches: [main]
     paths: ['MacLauncher/**', '.github/workflows/mac-launcher.yml']
   workflow_dispatch:
-    inputs:
-      version:
-        description: Launcher version, e.g. 1.0.0
-        required: true
-        default: 1.0.0
 
 permissions:
   contents: read
@@ -32,37 +19,11 @@ jobs:
     defaults:
       run:
         working-directory: MacLauncher
-    env:
-      VERSION: ${{ inputs.version || format('0.0.{0}', github.run_number) }}
     steps:
       - uses: actions/checkout@v4
 
-      - name: Import signing certificate
-        env:
-          P12: ${{ secrets.MAC_CERT_P12 }}
-          P12_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
-        run: |
-          if [ -z "$P12" ]; then echo "No MAC_CERT_P12 secret: the launcher will be ad-hoc signed."; exit 0; fi
-          KC="$RUNNER_TEMP/signing.keychain-db"; KC_PASS="$(uuidgen)"
-          security create-keychain -p "$KC_PASS" "$KC"
-          security set-keychain-settings -lut 21600 "$KC"
-          security unlock-keychain -p "$KC_PASS" "$KC"
-          printf '%s' "$P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
-          security import "$RUNNER_TEMP/cert.p12" -k "$KC" -P "$P12_PASSWORD" -T /usr/bin/codesign
-          rm "$RUNNER_TEMP/cert.p12"
-          security set-key-partition-list -S apple-tool:,apple: -s -k "$KC_PASS" "$KC" > /dev/null
-          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
-
-      - name: Write movie key
-        env:
-          MOVIE_KEY_B64: ${{ secrets.MOVIE_KEY }}
-        run: |
-          if [ -z "$MOVIE_KEY_B64" ]; then echo "No MOVIE_KEY secret: this build can't install movies."; exit 0; fi
-          printf '%s' "$MOVIE_KEY_B64" > "$RUNNER_TEMP/movie.key"
-          echo "MOVIE_KEY=$RUNNER_TEMP/movie.key" >> "$GITHUB_ENV"
-
       - name: Build
-        run: ./build-launcher.sh
+        run: VERSION=0.0.${{ github.run_number }} ./build-launcher.sh
 
       - name: Self-test movie decryption
         run: |
@@ -70,33 +31,7 @@ jobs:
           head -c 10000000 /dev/urandom > "$RUNNER_TEMP/test.bin"
           build/fp82-update selftest --key "$RUNNER_TEMP/test.key" --file "$RUNNER_TEMP/test.bin"
 
-      - name: Notarize
-        env:
-          NOTARY_KEY: ${{ secrets.NOTARY_KEY }}
-          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
-          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
-        run: |
-          APP="build/Futureport82 Launcher.app"
-          if [ -z "$NOTARY_KEY" ]; then echo "No NOTARY_KEY secret: skipping notarization."; exit 0; fi
-          if ! codesign -dv "$APP" 2>&1 | grep -q 'Authority=Developer ID Application'; then
-            echo "Not signed with a Developer ID: skipping notarization."; exit 0
-          fi
-          printf '%s' "$NOTARY_KEY" > "$RUNNER_TEMP/notary.p8"
-          ditto -c -k --keepParent "$APP" "$RUNNER_TEMP/notarize.zip"
-          xcrun notarytool submit "$RUNNER_TEMP/notarize.zip" --key "$RUNNER_TEMP/notary.p8" \
-            --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID" --wait
-          rm "$RUNNER_TEMP/notary.p8"
-          xcrun stapler staple "$APP"
-          spctl --assess --type execute -v "$APP"
-
-      - name: Package
-        run: ditto -c -k --keepParent "build/Futureport82 Launcher.app" build/Futureport82Launcher-Mac.zip
-
       - uses: actions/upload-artifact@v4
         with:
-          name: Futureport82Launcher-Mac-${{ env.VERSION }}
+          name: Futureport82Launcher-Mac-test-${{ github.run_number }}
           path: MacLauncher/build/Futureport82Launcher-Mac.zip
-
-      - name: Remove signing keychain
-        if: always()
-        run: security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2>/dev/null || true

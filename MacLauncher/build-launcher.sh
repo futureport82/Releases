@@ -1,8 +1,12 @@
 #!/bin/bash
-# Builds "Futureport82 Launcher.app" (universal: Apple Silicon and Intel) and the fp82-update test tool into build/.
+# Builds "Futureport82 Launcher.app" (universal: Apple Silicon and Intel), zips it as build/Futureport82Launcher-Mac.zip,
+# and builds the fp82-update test tool. With a Developer ID and a saved notary profile it's also notarized by Apple.
 #   MOVIE_KEY=/path/to/movie-mac.key  the Mac movie key (never committed); without it the launcher can't install movies
 #   VERSION=1.0.0                     launcher version
 #   SIGN_IDENTITY=...                 default: the first "Developer ID Application" certificate, else ad-hoc ("-")
+#   NOTARY_PROFILE=fp82-notary        keychain profile saved once with `xcrun notarytool store-credentials`
+#   UPLOAD_TAG=<release tag>          also upload the zip to that release (needs notarization and MOVIE_KEY)
+#   REPO=futureport82/Releases
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -54,3 +58,31 @@ fi
 codesign --verify --strict "$APP"
 cp "$BIN/fp82-update" "$OUT/"
 echo "Built: $APP (signed with: $SIGN_IDENTITY)"
+
+NOTARY_PROFILE="${NOTARY_PROFILE:-fp82-notary}"
+NOTARIZED=no
+if [ "$SIGN_IDENTITY" != "-" ] && xcrun notarytool history --keychain-profile "$NOTARY_PROFILE" >/dev/null 2>&1; then
+    echo "Notarizing (usually a few minutes)..."
+    ditto -c -k --keepParent "$APP" "$OUT/notarize.zip"
+    xcrun notarytool submit "$OUT/notarize.zip" --keychain-profile "$NOTARY_PROFILE" --wait
+    rm "$OUT/notarize.zip"
+    xcrun stapler staple "$APP"
+    spctl --assess --type execute -v "$APP"
+    NOTARIZED=yes
+else
+    echo "Not notarized (needs a Developer ID and the \"$NOTARY_PROFILE\" notary profile); other Macs will warn about it."
+fi
+
+ZIP="$OUT/Futureport82Launcher-Mac.zip"
+rm -f "$ZIP"
+ditto -c -k --keepParent "$APP" "$ZIP"
+echo "Zipped: $ZIP (notarized: $NOTARIZED)"
+
+if [ -n "${UPLOAD_TAG:-}" ]; then
+    if [ "$NOTARIZED" != yes ] || [ -z "${MOVIE_KEY:-}" ]; then
+        echo "Not uploading: a launcher for players must be notarized and include the movie key." >&2
+        exit 1
+    fi
+    gh release upload "$UPLOAD_TAG" "$ZIP" -R "${REPO:-futureport82/Releases}" --clobber
+    echo "Uploaded to release $UPLOAD_TAG"
+fi
