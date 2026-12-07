@@ -192,12 +192,17 @@ struct RootView: View {
 
 struct SplashView: View {
     @ObservedObject var model: LauncherModel
+    @State var eightClicks = 0
+    @State var showReleases = false
 
     var body: some View {
         ZStack(alignment: .topLeading) {
             Color.face
             resourceImage("splash").resizable().frame(width: 640, height: 336).overlay(WindowDragArea())
             WindowButtons().at(598, 6)
+            // Easter egg: click the "8" of "82" eight times to show the release menu.
+            Color.clear.contentShape(Rectangle()).frame(width: 66, height: 96).at(95, 130)
+                .onTapGesture { eightClicks += 1; if eightClicks >= 8 { showReleases = true } }
 
             Rectangle().fill(.white).frame(width: 640, height: 2).at(0, 336)
 
@@ -213,8 +218,8 @@ struct SplashView: View {
                 RetroButton(width: 106, isDefault: true, action: model.play) { Text("Play") }.disabled(!model.canPlay)
             }
             .frame(width: 296, alignment: .trailing).at(328, 368)
-            Text(model.versionText).foregroundColor(Color(hex: 0x333333)).at(328, 400)
-            if !model.releases.isEmpty { releaseMenu.frame(width: 296, alignment: .trailing).at(328, 397) }
+            Text(model.versionText).foregroundColor(Color(hex: 0x333333)).at(328, 399)
+            if (showReleases || model.chosenTag != nil) && !model.releases.isEmpty { releaseMenu.frame(width: 296, alignment: .trailing).at(328, 399) }
 
             Rectangle().stroke(.black, lineWidth: 1).frame(width: 640, height: 420).allowsHitTesting(false)
         }
@@ -232,17 +237,40 @@ struct SplashView: View {
 
     /// Picks which release to install: the latest by default, or any other release with Mac files.
     var releaseMenu: some View {
-        Menu {
-            Button("Latest") { model.choose(nil) }
-            Divider()
-            ForEach(model.releases, id: \.self) { r in
-                Button(r.prerelease ? "\(r.name) (test)" : r.name) { model.choose(r.tag) }
-            }
-        } label: {
-            Text("Release: \(model.chosenName) \u{25BE}").font(Fonts.regular).foregroundColor(.black)
+        Button(action: popUpReleases) {
+            Text("Release: \(model.chosenName) \u{25BE}").font(Fonts.regular)
+                .foregroundColor(model.busy ? Color(hex: 0x808080) : .black).fixedSize()
+                .contentShape(Rectangle())
         }
-        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-        .disabled(model.busy)
+        .buttonStyle(.plain).disabled(model.busy)
+    }
+
+    /// A plain AppKit menu at the mouse: SwiftUI's Menu clips our pixel font and is hard to style.
+    func popUpReleases() {
+        let menu = NSMenu()
+        func add(_ title: String, _ tag: String?) {
+            let item = MenuAction.item(title) { [model] in model.choose(tag) }
+            item.state = model.chosenTag == tag ? .on : .off
+            menu.addItem(item)
+        }
+        add("Latest", nil)
+        menu.addItem(.separator())
+        for r in model.releases { add(r.prerelease ? "\(r.name) (test)" : r.name, r.tag) }
+        menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+    }
+}
+
+/// An NSMenuItem that runs a closure.
+final class MenuAction: NSObject {
+    let run: () -> Void
+    init(_ run: @escaping () -> Void) { self.run = run }
+    @objc func fire() { run() }
+    static func item(_ title: String, _ run: @escaping () -> Void) -> NSMenuItem {
+        let target = MenuAction(run)
+        let item = NSMenuItem(title: title, action: #selector(fire), keyEquivalent: "")
+        item.target = target
+        item.representedObject = target   // NSMenuItem holds its target weakly
+        return item
     }
 }
 
