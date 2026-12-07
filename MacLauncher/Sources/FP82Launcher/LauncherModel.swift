@@ -42,7 +42,7 @@ final class LauncherModel: ObservableObject {
         if let dir = arg("--dir") {            // dev/test: a folder of builder output instead of GitHub
             source = DirectorySource(root: URL(fileURLWithPath: dir), tag: arg("--tag") ?? "")
         } else {
-            source = GitHubSource(repo: arg("--repo") ?? Self.defaultRepo)
+            source = GitHubSource(repo: arg("--repo") ?? Self.defaultRepo, tag: arg("--tag"))
         }
         movieKey = Bundle.main.url(forResource: "movie", withExtension: "key")
             .flatMap { try? String(contentsOf: $0, encoding: .utf8) }

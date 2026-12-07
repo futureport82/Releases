@@ -2,7 +2,7 @@ import FP82Kit
 import Foundation
 
 // Command-line updater, mainly for testing the launcher's update logic.
-//   fp82-update --install <dir> (--dir <builder output> --tag <tag> | --repo owner/name) [--key movie.key] [--repair] [--plan]
+//   fp82-update --install <dir> (--dir <builder output> --tag <tag> | [--repo owner/name] [--tag <release tag>]) [--key movie.key] [--repair] [--plan]
 //   fp82-update selftest --key movie.key --file <any file>     (encrypt/decrypt round trip, tamper and truncation)
 
 let args = Array(CommandLine.arguments.dropFirst())
@@ -34,11 +34,11 @@ do {
     }
 
     guard let install = arg("--install") else {
-        print("usage: fp82-update --install <dir> (--dir <builder output> --tag <tag> | --repo owner/name) [--key movie.key] [--repair] [--plan]")
+        print("usage: fp82-update --install <dir> (--dir <builder output> --tag <tag> | [--repo owner/name] [--tag <release tag>]) [--key movie.key] [--repair] [--plan]")
         exit(2)
     }
     let source: ReleaseSource = arg("--dir").map { DirectorySource(root: URL(fileURLWithPath: $0), tag: arg("--tag")!) }
-        ?? GitHubSource(repo: arg("--repo") ?? "futureport82/Releases")
+        ?? GitHubSource(repo: arg("--repo") ?? "futureport82/Releases", tag: arg("--tag"))
     let updater = Updater(installDir: URL(fileURLWithPath: install), source: source, movieKey: try arg("--key").map(loadKey))
     var last = Date.distantPast, lastPhase: UpdatePhase?
     updater.progress = { p in

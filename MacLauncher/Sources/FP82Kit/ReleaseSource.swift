@@ -8,11 +8,13 @@ public protocol ReleaseSource {
 }
 
 public final class GitHubSource: ReleaseSource {
-    let repo: String
+    let repo: String, tag: String?
     let session: URLSession
 
-    public init(repo: String) {
+    /// `tag` pins one release (pre-releases included) instead of following the latest one.
+    public init(repo: String, tag: String? = nil) {
         self.repo = repo
+        self.tag = tag
         let c = URLSessionConfiguration.default
         c.timeoutIntervalForRequest = 60
         c.timeoutIntervalForResource = 30 * 60
@@ -31,8 +33,9 @@ public final class GitHubSource: ReleaseSource {
     /// The newest published release that has a Mac manifest. Usually that's "Latest"; if the latest release has no Mac
     /// build (yet), the GitHub API finds the newest one that does.
     public func latestManifest() async throws -> Manifest {
-        var (data, status) = try await get(URL(string: "https://github.com/\(repo)/releases/latest/download/\(Manifest.macFileName)")!)
-        if status == 404 {
+        let release = tag.map { "download/" + ($0.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? $0) } ?? "latest/download"
+        var (data, status) = try await get(URL(string: "https://github.com/\(repo)/releases/\(release)/\(Manifest.macFileName)")!)
+        if status == 404 && tag == nil {
             struct Asset: Decodable { var name: String; var browser_download_url: String }
             struct Release: Decodable { var draft: Bool; var prerelease: Bool; var assets: [Asset] }
             let (list, s) = try await get(URL(string: "https://api.github.com/repos/\(repo)/releases?per_page=30")!,

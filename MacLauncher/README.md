@@ -31,4 +31,5 @@ notarizes it once the secrets listed at the top of `.github/workflows/mac-launch
     fp82-update --install /tmp/fp82 --dir <builder output> --tag <release folder> --key movie.key
     fp82-update selftest --key movie.key --file <any file>
 
-`--plan` prints what would be downloaded, and `--repair` re-checks every file.
+`--plan` prints what would be downloaded, and `--repair` re-checks every file. Without `--dir`, `--tag` installs
+from that GitHub release (pre-releases too) instead of the latest one; the launcher app takes the same `--tag`.
