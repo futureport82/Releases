@@ -34,6 +34,13 @@ certificate in the keychain (or `SIGN_IDENTITY=...`), has Apple notarize it, zip
 Without a Developer ID it's ad-hoc signed and not notarized, which is fine for testing. The movie key is
 never committed; without it the launcher can't install the game's movies.
 
+The upload also writes `launcher-mac.json` (`{"version", "sha256"}`) next to the zip. On start, a
+launcher looks for it on the latest release (or the newest one that has it). If that version is newer
+than its own, it downloads the zip, checks the hash and that it's signed by the same Developer ID team,
+swaps itself in place and relaunches. So bump `VERSION` for every launcher you upload. Ad-hoc signed
+builds, and launchers still running from a quarantined download, don't update themselves;
+`--no-self-update` turns it off.
+
 The `Mac launcher` GitHub workflow builds an unsigned test copy on every pull request and on `main`,
 to catch build breaks.
 

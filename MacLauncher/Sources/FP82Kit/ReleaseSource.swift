@@ -14,6 +14,12 @@ public struct ReleaseInfo: Hashable, Sendable {
     public var label: String { prerelease ? "\(tag) (test)" : name }
 }
 
+/// A published Mac launcher (launcher-mac.json next to Futureport82Launcher-Mac.zip).
+public struct MacLauncherRelease: Sendable {
+    public static let fileName = "launcher-mac.json", zipName = "Futureport82Launcher-Mac.zip"
+    public let version: String, sha256: String, zip: URL
+}
+
 public final class GitHubSource: ReleaseSource {
     let repo: String
     /// nil follows the latest release; set it to install one release instead.
@@ -37,6 +43,42 @@ public final class GitHubSource: ReleaseSource {
         for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
         let (data, resp) = try await session.data(for: req)
         return (data, (resp as? HTTPURLResponse)?.statusCode ?? 0)
+    }
+
+    /// The newest Mac launcher: from "Latest" if it has one, else the newest full release with one, else the newest
+    /// pre-release with one (same rule as the game). nil if no release has a launcher yet.
+    public func latestLauncher() async throws -> MacLauncherRelease? {
+        struct File: Decodable { var version: String; var sha256: String }
+        let base = "https://github.com/\(repo)/releases/latest/download/"
+        let (d, s) = try await get(URL(string: base + MacLauncherRelease.fileName)!)
+        if s == 200 {
+            let f = try JSONDecoder().decode(File.self, from: d)
+            return MacLauncherRelease(version: f.version, sha256: f.sha256, zip: URL(string: base + MacLauncherRelease.zipName)!)
+        }
+        guard s == 404 else { throw URLError(.badServerResponse) }
+        struct Asset: Decodable { var name: String; var browser_download_url: String }
+        struct Release: Decodable { var draft: Bool; var prerelease: Bool; var assets: [Asset] }
+        let (list, ls) = try await get(URL(string: "https://api.github.com/repos/\(repo)/releases?per_page=30")!,
+                                       headers: ["Accept": "application/vnd.github+json"])
+        guard ls == 200 else { throw URLError(.badServerResponse) }
+        let published = try JSONDecoder().decode([Release].self, from: list).filter { !$0.draft }
+        func urls(_ r: Release) -> (URL, URL)? {
+            guard let j = r.assets.first(where: { $0.name == MacLauncherRelease.fileName }).flatMap({ URL(string: $0.browser_download_url) }),
+                  let z = r.assets.first(where: { $0.name == MacLauncherRelease.zipName }).flatMap({ URL(string: $0.browser_download_url) }) else { return nil }
+            return (j, z)
+        }
+        guard let (json, zip) = published.lazy.filter({ !$0.prerelease }).compactMap(urls).first ?? published.lazy.compactMap(urls).first
+        else { return nil }
+        let (jd, js) = try await get(json)
+        guard js == 200 else { throw URLError(.badServerResponse) }
+        let f = try JSONDecoder().decode(File.self, from: jd)
+        return MacLauncherRelease(version: f.version, sha256: f.sha256, zip: zip)
+    }
+
+    public func download(_ url: URL) async throws -> Data {
+        let (data, status) = try await get(url)
+        guard status == 200 else { throw URLError(.badServerResponse) }
+        return data
     }
 
     /// Every published release that has Mac files, newest first.

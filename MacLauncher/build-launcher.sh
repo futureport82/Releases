@@ -85,6 +85,8 @@ if [ -n "${UPLOAD_TAG:-}" ]; then
         echo "Not uploading: a launcher for players must be notarized and include the movie key." >&2
         exit 1
     fi
-    gh release upload "$UPLOAD_TAG" "$ZIP" -R "${REPO:-futureport82/Releases}" --clobber
+    # launcher-mac.json tells installed launchers there's a newer one (they update themselves).
+    printf '{"version":"%s","sha256":"%s"}\n' "$VERSION" "$(shasum -a 256 "$ZIP" | cut -d' ' -f1)" > "$OUT/launcher-mac.json"
+    gh release upload "$UPLOAD_TAG" "$ZIP" "$OUT/launcher-mac.json" -R "${REPO:-futureport82/Releases}" --clobber
     echo "Uploaded to release $UPLOAD_TAG"
 fi

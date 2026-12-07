@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import SwiftUI
+import FP82Kit
 
 /// A borderless window (the artwork draws its own title bar) that can still take key focus.
 final class LauncherWindow: NSWindow {
@@ -34,7 +35,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let f = w.frame
             w.setFrame(NSRect(x: f.midX - size.width / 2, y: f.midY - size.height / 2, width: size.width, height: size.height), display: true)
         }
-        model.run(); model.loadReleases()
+        // First bring the launcher itself up to date (it reopens if it did), then the game.
+        Task {
+            if let github = model.source as? GitHubSource,
+               await SelfUpdater.run(github, status: { [model] in model?.setState($0, busy: true) }) {
+                NSApp.terminate(nil)
+                return
+            }
+            model.run(); model.loadReleases()
+        }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
