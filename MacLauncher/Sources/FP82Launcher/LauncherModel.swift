@@ -16,6 +16,9 @@ final class LauncherModel: ObservableObject {
     @Published var canPlay = false
     @Published var canRetry = false
     @Published var versionText = ""
+    // Release menu: nil follows the latest release; testers can pick another one.
+    @Published var releases: [ReleaseInfo] = []
+    @Published var chosenTag: String?
     // Setup screen (shown while files are being installed)
     @Published var showSetup = false
     @Published var heading = ""
@@ -42,7 +45,9 @@ final class LauncherModel: ObservableObject {
         if let dir = arg("--dir") {            // dev/test: a folder of builder output instead of GitHub
             source = DirectorySource(root: URL(fileURLWithPath: dir), tag: arg("--tag") ?? "")
         } else {
-            source = GitHubSource(repo: arg("--repo") ?? Self.defaultRepo, tag: arg("--tag") ?? Bundle.main.object(forInfoDictionaryKey: "FP82ReleaseTag") as? String)  // test builds pin their release
+            let tag = arg("--tag") ?? Bundle.main.object(forInfoDictionaryKey: "FP82ReleaseTag") as? String  // test builds pin their release
+            source = GitHubSource(repo: arg("--repo") ?? Self.defaultRepo, tag: tag)
+            chosenTag = tag
         }
         movieKey = Bundle.main.url(forResource: "movie", withExtension: "key")
             .flatMap { try? String(contentsOf: $0, encoding: .utf8) }
@@ -85,6 +90,24 @@ final class LauncherModel: ObservableObject {
     }
 
     func cancel() { task?.cancel() }
+
+    func loadReleases() {
+        guard let github = source as? GitHubSource else { return }
+        Task { if let list = try? await github.macReleases() { releases = list } }
+    }
+
+    /// Switch to another release (nil: the latest) and install it.
+    func choose(_ tag: String?) {
+        guard let github = source as? GitHubSource, !busy, tag != chosenTag else { return }
+        chosenTag = tag
+        github.tag = tag
+        run()
+    }
+
+    var chosenName: String {
+        guard let tag = chosenTag else { return "Latest" }
+        return releases.first { $0.tag == tag }?.name ?? tag
+    }
 
     func update(repair: Bool) async {
         setState("Checking for updates...", busy: true)

@@ -46,3 +46,5 @@ to catch build breaks.
 from that GitHub release (pre-releases too) instead of the latest one; the launcher app takes the same `--tag`.
 
 To make a test launcher that installs from one pre-release when double-clicked (no `--tag` needed), add `PIN_TAG=<tag>` to the release command. Leave it out for real releases, so the launcher keeps following the latest release.
+
+The launcher's **Release** menu (bottom right) installs the latest release by default. Testers can pick any other release that has Mac files, including pre-releases (marked "test").
