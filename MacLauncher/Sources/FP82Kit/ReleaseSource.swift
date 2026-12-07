@@ -10,6 +10,8 @@ public protocol ReleaseSource {
 /// A GitHub release that has Mac files, for the launcher's release menu.
 public struct ReleaseInfo: Hashable, Sendable {
     public let tag: String, name: String, prerelease: Bool
+    /// What the menu shows: test builds by their tag (their titles are all alike), full releases by name.
+    public var label: String { prerelease ? "\(tag) (test)" : name }
 }
 
 public final class GitHubSource: ReleaseSource {
