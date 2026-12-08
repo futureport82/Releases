@@ -1,0 +1,57 @@
+# Futureport '82 Mac launcher
+
+The native macOS launcher. It works like the Windows launcher: it reads `manifest-mac.json` from the
+latest release in this repo, downloads only the pieces it's missing, checks every file, and installs
+the game to `~/Library/Application Support/Futureport82`. Updates download only what changed, and
+Repair re-checks every file.
+
+Written in Swift/SwiftUI with no outside dependencies; runs on macOS 13 or later, Apple Silicon and Intel.
+
+## Layout
+
+- `Sources/FP82Kit` reads the release format (manifest schema 2, FP82ENC1 encrypted movies,
+  Brotli-compressed piece packs) and does the install, update and repair.
+- `Sources/FP82Launcher` is the app: the splash and setup screens, matching the Windows launcher.
+- `Sources/fp82-update` is a command-line version for testing.
+- `Assets` holds the launcher art, fonts (see `FONTS.txt`) and fun facts, copied from the Windows launcher.
+
+## Building and releasing
+
+Release launchers are built, signed and notarized on a Mac that has the Developer ID certificate,
+so no signing secrets live on GitHub.
+
+Once per Mac, save the notary key (an App Store Connect API key) in the keychain:
+
+    xcrun notarytool store-credentials fp82-notary --key AuthKey_<KEYID>.p8 --key-id <KEYID> --issuer <ISSUER ID>
+
+Then, for each launcher release:
+
+    MOVIE_KEY=/path/to/movie-mac.key VERSION=1.0.0 UPLOAD_TAG=<release tag> ./build-launcher.sh
+
+This builds `build/Futureport82 Launcher.app`, signs it with the first "Developer ID Application"
+certificate in the keychain (or `SIGN_IDENTITY=...`), has Apple notarize it, zips it as
+`build/Futureport82Launcher-Mac.zip` and uploads that to the release. Leave out `UPLOAD_TAG` to only build.
+Without a Developer ID it's ad-hoc signed and not notarized, which is fine for testing. The movie key is
+never committed; without it the launcher can't install the game's movies.
+
+The upload also writes `launcher-mac.json` (`{"version", "sha256"}`) next to the zip. On start, a
+launcher looks for it on the latest release (or the newest one that has it). If that version is newer
+than its own, it downloads the zip, checks the hash and that it's signed by the same Developer ID team,
+swaps itself in place and relaunches. So bump `VERSION` for every launcher you upload. Ad-hoc signed
+builds, and launchers still running from a quarantined download, don't update themselves;
+`--no-self-update` turns it off.
+
+The `Mac launcher` GitHub workflow builds an unsigned test copy on every pull request and on `main`,
+to catch build breaks.
+
+## Testing without GitHub
+
+    fp82-update --install /tmp/fp82 --dir <builder output> --tag <release folder> --key movie.key
+    fp82-update selftest --key movie.key --file <any file>
+
+`--plan` prints what would be downloaded, and `--repair` re-checks every file. Without `--dir`, `--tag` installs
+from that GitHub release (pre-releases too) instead of the latest one; the launcher app takes the same `--tag`.
+
+To make a test launcher that installs from one pre-release when double-clicked (no `--tag` needed), add `PIN_TAG=<tag>` to the release command. Leave it out for real releases, so the launcher keeps following the latest release.
+
+The launcher installs the latest release by default. Click the "8" of "82" eight times to show a **Release** menu (bottom right); testers can pick any other release that has Mac files, including pre-releases (marked "test").

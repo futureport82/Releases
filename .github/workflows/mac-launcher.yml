@@ -1,0 +1,134 @@
+# Mac launcher.
+#
+# check:   on pull requests and pushes to main, builds an ad-hoc signed test copy (no secrets) and self-tests it.
+# release: run by hand (Actions > Mac launcher > Run workflow, on main). Builds, signs with the Developer ID,
+#          notarizes, and uploads Futureport82Launcher-Mac.zip and launcher-mac.json to a release, so installed
+#          launchers update themselves.
+#
+# The release job's secrets live in the "mac-signing" environment (Settings > Environments), which only main can
+# use and which waits for an admin's approval, so no pull request or other branch can read them:
+#   MAC_CERT_P12        base64 of the "Developer ID Application" certificate and key, exported as .p12
+#   MAC_CERT_PASSWORD   the .p12's password
+#   MOVIE_KEY           contents of the Mac movie key file
+#   NOTARY_KEY          contents of the App Store Connect API key (.p8)
+#   NOTARY_KEY_ID       that key's ID
+#   NOTARY_ISSUER_ID    the App Store Connect issuer ID
+#
+# build-launcher.sh still works on a Mac with the certificate and a "fp82-notary" notary profile, as a fallback.
+name: Mac launcher
+
+on:
+  pull_request:
+    paths: ['MacLauncher/**', '.github/workflows/mac-launcher.yml']
+  push:
+    branches: [main]
+    paths: ['MacLauncher/**', '.github/workflows/mac-launcher.yml']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Launcher version, e.g. 1.1.2 (must be higher than players' launchers for them to update)
+        required: true
+      tag:
+        description: Release tag to upload the launcher to, e.g. mac-test-20261207
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    if: github.event_name != 'workflow_dispatch'
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: MacLauncher
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build
+        run: VERSION=0.0.${{ github.run_number }} ./build-launcher.sh
+
+      - name: Self-test movie decryption
+        run: |
+          openssl rand -base64 32 > "$RUNNER_TEMP/test.key"
+          head -c 10000000 /dev/urandom > "$RUNNER_TEMP/test.bin"
+          build/fp82-update selftest --key "$RUNNER_TEMP/test.key" --file "$RUNNER_TEMP/test.bin"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Futureport82Launcher-Mac-test-${{ github.run_number }}
+          path: MacLauncher/build/Futureport82Launcher-Mac.zip
+
+  release:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-latest
+    environment: mac-signing
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: MacLauncher
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Import signing certificate
+        env:
+          P12: ${{ secrets.MAC_CERT_P12 }}
+          P12_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
+        run: |
+          if [ -z "$P12" ]; then echo "::error::The mac-signing environment has no MAC_CERT_P12 secret."; exit 1; fi
+          KC="$RUNNER_TEMP/signing.keychain-db"; KC_PASS="$(uuidgen)"
+          security create-keychain -p "$KC_PASS" "$KC"
+          security set-keychain-settings -lut 21600 "$KC"
+          security unlock-keychain -p "$KC_PASS" "$KC"
+          printf '%s' "$P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$KC" -P "$P12_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/cert.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KC_PASS" "$KC" > /dev/null
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+
+      - name: Write keys
+        env:
+          MOVIE_KEY_VALUE: ${{ secrets.MOVIE_KEY }}
+          NOTARY_KEY_VALUE: ${{ secrets.NOTARY_KEY }}
+        run: |
+          if [ -z "$MOVIE_KEY_VALUE" ] || [ -z "$NOTARY_KEY_VALUE" ]; then
+            echo "::error::The mac-signing environment needs the MOVIE_KEY and NOTARY_KEY secrets."; exit 1
+          fi
+          umask 077
+          printf '%s\n' "$MOVIE_KEY_VALUE" > "$RUNNER_TEMP/movie.key"
+          printf '%s\n' "$NOTARY_KEY_VALUE" > "$RUNNER_TEMP/notary.p8"
+
+      - name: Build, sign and notarize
+        env:
+          VERSION: ${{ inputs.version }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+        run: MOVIE_KEY="$RUNNER_TEMP/movie.key" NOTARY_KEY="$RUNNER_TEMP/notary.p8" ./build-launcher.sh
+
+      - name: Self-test movie decryption
+        run: |
+          openssl rand -base64 32 > "$RUNNER_TEMP/test.key"
+          head -c 10000000 /dev/urandom > "$RUNNER_TEMP/test.bin"
+          build/fp82-update selftest --key "$RUNNER_TEMP/test.key" --file "$RUNNER_TEMP/test.bin"
+
+      - name: Upload to the release
+        env:
+          VERSION: ${{ inputs.version }}
+          TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APP="build/Futureport82 Launcher.app"
+          # Players' launchers must open without a Gatekeeper warning: refuse anything not notarized.
+          xcrun stapler validate "$APP"
+          spctl --assess --type execute "$APP"
+          ZIP=build/Futureport82Launcher-Mac.zip
+          # launcher-mac.json tells installed launchers there's a newer one (they update themselves).
+          printf '{"version":"%s","sha256":"%s"}\n' "$VERSION" "$(shasum -a 256 "$ZIP" | cut -d' ' -f1)" > build/launcher-mac.json
+          gh release upload "$TAG" "$ZIP" build/launcher-mac.json -R "$GITHUB_REPOSITORY" --clobber
+
+      - name: Clean up keys
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/movie.key" "$RUNNER_TEMP/notary.p8"
+          security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2>/dev/null || true
