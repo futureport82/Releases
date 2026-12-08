@@ -5,6 +5,8 @@
 #   VERSION=1.0.0                     launcher version
 #   SIGN_IDENTITY=...                 default: the first "Developer ID Application" certificate, else ad-hoc ("-")
 #   NOTARY_PROFILE=fp82-notary        keychain profile saved once with `xcrun notarytool store-credentials`
+#   NOTARY_KEY=/path/AuthKey.p8       or an App Store Connect API key instead of the profile (used by GitHub Actions),
+#   NOTARY_KEY_ID, NOTARY_ISSUER_ID   with its key ID and issuer ID
 #   UPLOAD_TAG=<release tag>          also upload the zip to that release (needs notarization and MOVIE_KEY)
 #   REPO=futureport82/Releases
 set -euo pipefail
@@ -62,17 +64,22 @@ cp "$BIN/fp82-update" "$OUT/"
 echo "Built: $APP (signed with: $SIGN_IDENTITY)"
 
 NOTARY_PROFILE="${NOTARY_PROFILE:-fp82-notary}"
+if [ -n "${NOTARY_KEY:-}" ]; then
+    NOTARY_AUTH=(--key "$NOTARY_KEY" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID")
+else
+    NOTARY_AUTH=(--keychain-profile "$NOTARY_PROFILE")
+fi
 NOTARIZED=no
-if [ "$SIGN_IDENTITY" != "-" ] && xcrun notarytool history --keychain-profile "$NOTARY_PROFILE" >/dev/null 2>&1; then
+if [ "$SIGN_IDENTITY" != "-" ] && xcrun notarytool history "${NOTARY_AUTH[@]}" >/dev/null 2>&1; then
     echo "Notarizing (usually a few minutes)..."
     ditto -c -k --keepParent "$APP" "$OUT/notarize.zip"
-    xcrun notarytool submit "$OUT/notarize.zip" --keychain-profile "$NOTARY_PROFILE" --wait
+    xcrun notarytool submit "$OUT/notarize.zip" "${NOTARY_AUTH[@]}" --wait
     rm "$OUT/notarize.zip"
     xcrun stapler staple "$APP"
     spctl --assess --type execute -v "$APP"
     NOTARIZED=yes
 else
-    echo "Not notarized (needs a Developer ID and the \"$NOTARY_PROFILE\" notary profile); other Macs will warn about it."
+    echo "Not notarized (needs a Developer ID and notary credentials); other Macs will warn about it."
 fi
 
 ZIP="$OUT/Futureport82Launcher-Mac.zip"
