@@ -1,0 +1,3 @@
+ms_sans_serif.ttf and ms_sans_serif_bold.ttf are the fonts embedded in the game's Timeline menu
+(Source/Futureport82/TimelineFontData.h), taken from 98.css by Jordan Scales (MIT).
+The font files' own name table reads "Copyright lou 2017, Creative Commons Attribution Share Alike".
