@@ -67,6 +67,16 @@ public final class Updater {
 
     func report(_ p: UpdateProgress) { progress?(p) }
 
+    /// Free space on the drive holding `dir`. The "important usage" figure includes space macOS can purge, but it's
+    /// only reported for the Mac's own (APFS) disks; external exFAT/HFS drives report 0, so fall back to plain free space.
+    static func freeSpace(_ dir: URL) -> Int64? {
+        guard let v = try? dir.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey]) else { return nil }
+        let important = v.volumeAvailableCapacityForImportantUsage ?? 0
+        let plain = Int64(v.volumeAvailableCapacity ?? 0)
+        let free = max(important, plain)
+        return free > 0 ? free : nil
+    }
+
     func saveState() throws { try writeAtomic(statePath, JSONEncoder().encode(state)) }
 
     func writeAtomic(_ url: URL, _ data: Data) throws {
@@ -164,8 +174,7 @@ public final class Updater {
         var need: Int64 = 0
         for g in groups { need += g[0].size * Int64(g.count) - (attrs(staged(g[0]))?.size ?? 0) }
         need += plan.toInstall.filter(\.encrypted).map(\.size).max() ?? 0
-        if let free = try? root.deletingLastPathComponent().resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
-            .volumeAvailableCapacityForImportantUsage, free < need {
+        if let free = Self.freeSpace(root.deletingLastPathComponent()), free < need {
             throw FP82Error.message("Not enough disk space: need about \(need >> 20) MB free, have \(free >> 20) MB.")
         }
 
