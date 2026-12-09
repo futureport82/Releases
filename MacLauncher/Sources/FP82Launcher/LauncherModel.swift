@@ -32,19 +32,31 @@ final class LauncherModel: ObservableObject {
     @Published var setupStarted = Date()
 
     let facts: [String]
-    let installDir: URL
+    /// Where the game is installed: ~/Library/Application Support/Futureport82 unless the player picked another
+    /// place (saved in UserDefaults) or --install was given.
+    private(set) var installDir: URL
+    /// --install was given, so the location can't be changed from the launcher.
+    let locationFixed: Bool
     let source: ReleaseSource
     let movieKey: Data?
-    let updater: Updater
+    private(set) var updater: Updater
     var task: Task<Void, Never>?
+    /// The game's drive was missing, so the updater read an empty install record: read it again once it's back.
+    var reloadWhenDriveReturns = false
+
+    static let locationKey = "InstallLocation"
+    static let defaultInstallDir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("Futureport82")
 
     init() {
         let args = CommandLine.arguments
         func arg(_ name: String) -> String? { args.firstIndex(of: name).flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil } }
 
         // The game installs next to the user's other app data, not inside this app (that would break its signature).
+        locationFixed = arg("--install") != nil
         installDir = arg("--install").map { URL(fileURLWithPath: $0) }
-            ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Futureport82")
+            ?? UserDefaults.standard.string(forKey: Self.locationKey).map { URL(fileURLWithPath: $0) }
+            ?? Self.defaultInstallDir
         if let dir = arg("--dir") {            // dev/test: a folder of builder output instead of GitHub
             source = DirectorySource(root: URL(fileURLWithPath: dir), tag: arg("--tag") ?? "")
         } else {
@@ -59,6 +71,10 @@ final class LauncherModel: ObservableObject {
         facts = (Bundle.main.url(forResource: "funfacts", withExtension: "txt").flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "")
             .split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.shuffled()
 
+        hookProgress()
+    }
+
+    func hookProgress() {
         let model = self
         updater.progress = { p in DispatchQueue.main.async { model.show(p) } }
     }
@@ -75,7 +91,8 @@ final class LauncherModel: ObservableObject {
         self.canInstall = canInstall
         let m = updater.installedManifest
         let launcher = "Launcher \(SelfUpdater.currentVersion)"
-        versionText = updater.installedVersion == nil ? "Game not installed · \(launcher)"
+        versionText = missingDrive != nil ? "Drive not connected · \(launcher)"
+            : updater.installedVersion == nil ? "Game not installed · \(launcher)"
             : "Game \(m?.release ?? updater.installedVersion!) · \(launcher)"
         buildText = updater.installedVersion.map { "Game files from release \($0)" } ?? ""
     }
@@ -121,6 +138,18 @@ final class LauncherModel: ObservableObject {
     }
 
     func update(repair: Bool) async {
+        if let drive = missingDrive {
+            // Never download the game again onto the Mac just because its drive isn't plugged in.
+            reloadWhenDriveReturns = true
+            setState("Can't find the game's drive.", "The game is on \(drive). Plug it in, then press 'Check again'.\n"
+                     + "Or choose Change Install Location in the Game menu.", canRetry: true)
+            return
+        }
+        if reloadWhenDriveReturns {
+            reloadWhenDriveReturns = false
+            updater = Updater(installDir: installDir, source: source, movieKey: movieKey)
+            hookProgress()
+        }
         setState("Checking for updates...", busy: true)
         do {
             let manifest: Manifest
@@ -137,8 +166,9 @@ final class LauncherModel: ObservableObject {
             }
             let plan = try await updater.plan(manifest: manifest, repair: repair)
             if updater.installedVersion == nil && !installConfirmed {
-                // Don't start a big download unasked (this also leaves time to pick another release).
-                setState("Ready to install.", "The game is a \(Self.size(plan.downloadBytes)) download.", canInstall: true)
+                // Don't start a big download unasked (this also leaves time to pick another release or place).
+                setState("Ready to install.", "The game is a \(Self.size(plan.downloadBytes)) download.\nIt will be installed on \(locationText).",
+                         canInstall: true)
                 return
             }
             if plan.upToDate && updater.installedVersion == manifest.version {
@@ -194,6 +224,164 @@ final class LauncherModel: ObservableObject {
         fileText = p.message
         fileBar = file
         allBar = max(allBar, min(all, 100))
+    }
+
+    // MARK: Install location and uninstall
+
+    /// The drive (or folder) the game should be on, when it isn't there: an external drive that's unplugged.
+    var missingDrive: String? {
+        let parent = installDir.deletingLastPathComponent()
+        if FileManager.default.fileExists(atPath: parent.path) { return nil }
+        let parts = installDir.standardizedFileURL.pathComponents
+        if parts.count > 2 && parts[1] == "Volumes" { return "the drive \u{201C}\(parts[2])\u{201D}" }
+        return (parent.path as NSString).abbreviatingWithTildeInPath
+    }
+
+    /// Where the game goes, for people: "this Mac" for the usual place, else the drive and folder.
+    var locationText: String {
+        if installDir.standardizedFileURL == Self.defaultInstallDir.standardizedFileURL { return "this Mac (in Application Support)" }
+        let parts = installDir.standardizedFileURL.pathComponents
+        if parts.count > 2 && parts[1] == "Volumes" {
+            return "the drive \u{201C}\(parts[2])\u{201D}, in /\(parts.dropFirst(3).joined(separator: "/"))"
+        }
+        return (installDir.path as NSString).abbreviatingWithTildeInPath
+    }
+
+    /// The folder holds one of our installs (we only ever delete or move folders that do).
+    static func isInstall(_ dir: URL) -> Bool { FileManager.default.fileExists(atPath: dir.appendingPathComponent(".fp82").path) }
+
+    var installedSize: String {
+        Self.size(updater.installedManifest?.files.reduce(Int64(0)) { $0 + $1.size } ?? 0)
+    }
+
+    var canManage: Bool { !busy && !locationFixed }
+
+    func showInFinder() {
+        if let app = updater.installedApp { NSWorkspace.shared.activateFileViewerSelecting([app]) }
+        else if FileManager.default.fileExists(atPath: installDir.path) { NSWorkspace.shared.activateFileViewerSelecting([installDir]) }
+    }
+
+    @discardableResult
+    func alert(_ title: String, _ text: String, _ buttons: [String] = ["OK"], critical: Bool = false) -> Int {
+        let a = NSAlert()
+        a.messageText = title
+        a.informativeText = text
+        a.alertStyle = critical ? .critical : .informational
+        for b in buttons { a.addButton(withTitle: b) }
+        return a.runModal().rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
+    }
+
+    /// Switch to another install folder and look at what's there.
+    func use(_ dir: URL) {
+        installDir = dir.standardizedFileURL
+        if installDir == Self.defaultInstallDir.standardizedFileURL { UserDefaults.standard.removeObject(forKey: Self.locationKey) }
+        else { UserDefaults.standard.set(installDir.path, forKey: Self.locationKey) }
+        updater = Updater(installDir: installDir, source: source, movieKey: movieKey)
+        hookProgress()
+        run()
+    }
+
+    /// Pick where the game goes. Before the first install it just changes the place; with the game installed it
+    /// offers to move it there. Picking a folder that already has the game uses that copy.
+    func chooseLocation() {
+        guard canManage else { return }
+        if gameRunning() { alert("Quit the game first.", "The game can't be moved while it's running."); return }
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.prompt = "Install Here"
+        panel.message = "Choose where to put the game. It goes in a folder called Futureport82 inside the one you pick."
+        panel.directoryURL = installDir.deletingLastPathComponent()
+        guard panel.runModal() == .OK, let picked = panel.url?.standardizedFileURL else { return }
+
+        let fm = FileManager.default
+        let target = Self.isInstall(picked) ? picked : picked.appendingPathComponent("Futureport82")
+        if target == installDir.standardizedFileURL { return }
+        guard fm.isWritableFile(atPath: target.deletingLastPathComponent().path) else {
+            alert("Can't install there.", "The launcher isn't allowed to write to that folder. Choose another one."); return
+        }
+        if target.path.hasPrefix(installDir.standardizedFileURL.path + "/") {
+            alert("Choose another place.", "That folder is inside the game's own folder."); return
+        }
+        if Self.isInstall(target) {
+            // Already a copy there (e.g. a drive from another Mac): use it; it gets updated as usual.
+            let old = Self.isInstall(installDir) ? "\n\nThe copy on \(locationText) is still there; you can delete it in Finder." : ""
+            use(target)
+            if !old.isEmpty { alert("Using the game in that folder.", "The launcher will check it and update it if needed." + old) }
+            return
+        }
+        if fm.fileExists(atPath: target.path) {
+            let empty = (try? fm.contentsOfDirectory(atPath: target.path))?.filter { $0 != ".DS_Store" }.isEmpty ?? false
+            guard empty else { alert("Choose another place.", "There's already a folder called Futureport82 there with other files in it."); return }
+            try? fm.removeItem(at: target)
+        }
+        guard Self.isInstall(installDir) else { use(target); return }
+
+        let sameDrive = (try? installDir.resourceValues(forKeys: [.volumeIdentifierKey]).volumeIdentifier as? NSObject)
+            == (try? target.deletingLastPathComponent().resourceValues(forKeys: [.volumeIdentifierKey]).volumeIdentifier as? NSObject)
+        let note = sameDrive ? "" : " Copying \(installedSize) to another drive can take several minutes."
+        guard alert("Move the game?", "The game will be moved from \(locationText) to the folder you picked.\(note)",
+                    ["Move", "Cancel"]) == 0 else { return }
+        let from = installDir
+        task?.cancel()
+        setState("Moving the game...", sameDrive ? "" : "This can take several minutes. Don't unplug the drive.", busy: true)
+        task = Task {
+            do {
+                try await Task.detached {
+                    // Across drives: copy everything first, then delete the old copy, so nothing is lost if it fails.
+                    if sameDrive { try fm.moveItem(at: from, to: target) }
+                    else {
+                        do { try fm.copyItem(at: from, to: target) } catch { try? fm.removeItem(at: target); throw error }
+                        try fm.removeItem(at: from)
+                    }
+                }.value
+                use(target)
+            } catch {
+                setState("Couldn't move the game.", Self.friendly(error), canPlay: gameInstalled, canRetry: true)
+            }
+        }
+    }
+
+    /// Delete the game folder. The launcher can't delete itself; the player drags it to the Trash.
+    func uninstall() {
+        guard !busy, Self.isInstall(installDir) else { return }
+        if gameRunning() { alert("Quit the game first.", "The game can't be uninstalled while it's running."); return }
+        guard alert("Uninstall Futureport '82?",
+                    "This deletes the game (\(installedSize)) from \(locationText). Your game settings stay on this Mac.\n\n"
+                    + "To remove the launcher too, drag it to the Trash afterwards.",
+                    ["Uninstall", "Cancel"], critical: true) == 0 else { return }
+        let dir = installDir
+        task?.cancel()
+        setState("Uninstalling...", busy: true)
+        task = Task {
+            do {
+                try await Task.detached { try FileManager.default.removeItem(at: dir) }.value
+                updater = Updater(installDir: installDir, source: source, movieKey: movieKey)
+                hookProgress()
+                installConfirmed = false
+                setState("Game uninstalled.", "To remove the launcher too, quit it and drag it to the Trash.\n"
+                         + "Or press Install to put the game back.", canInstall: true)
+            } catch {
+                setState("Couldn't uninstall the game.", Self.friendly(error), canRetry: true)
+            }
+        }
+    }
+
+    /// The Game menu items (menu bar and right-click), rebuilt each time a menu opens.
+    func menuItems() -> [NSMenuItem] {
+        func item(_ title: String, enabled: Bool, _ run: @escaping () -> Void) -> NSMenuItem {
+            let i = MenuAction.item(title, run)
+            i.isEnabled = enabled
+            return i
+        }
+        let installed = Self.isInstall(installDir)
+        return [
+            item("Show Game in Finder", enabled: installed && missingDrive == nil) { [weak self] in self?.showInFinder() },
+            item(installed ? "Move Game..." : "Change Install Location...", enabled: canManage) { [weak self] in self?.chooseLocation() },
+            .separator(),
+            item("Uninstall Game...", enabled: canManage && installed) { [weak self] in self?.uninstall() },
+        ]
     }
 
     func play() {

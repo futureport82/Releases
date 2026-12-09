@@ -10,7 +10,7 @@ final class LauncherWindow: NSWindow {
 }
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var window: LauncherWindow!
     var model: LauncherModel!
     var watch: AnyCancellable?
@@ -59,7 +59,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: "Quit Futureport '82", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appItem.submenu = appMenu
+        // Game: show in Finder, move, uninstall (the same items as right-clicking the artwork).
+        let gameItem = NSMenuItem(), gameMenu = NSMenu(title: "Game")
+        gameMenu.autoenablesItems = false
+        gameMenu.delegate = self
+        gameItem.submenu = gameMenu
+        main.addItem(gameItem)
         NSApp.mainMenu = main
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        model?.menuItems().forEach(menu.addItem)
     }
 }
 

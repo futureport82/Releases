@@ -30,13 +30,22 @@ extension View {
     func at(_ x: CGFloat, _ y: CGFloat) -> some View { offset(x: x, y: y) }
 }
 
-/// Lets the borderless window be dragged by its artwork.
+/// Lets the borderless window be dragged by its artwork; right-click shows `menu` (the Futureport '82 menu).
 struct WindowDragArea: NSViewRepresentable {
+    var menu: (() -> [NSMenuItem])? = nil
     final class DragView: NSView {
+        var items: (() -> [NSMenuItem])?
         override func mouseDown(with event: NSEvent) { window?.performDrag(with: event) }
+        override func menu(for event: NSEvent) -> NSMenu? {
+            guard let items else { return nil }
+            let m = NSMenu()
+            m.autoenablesItems = false
+            items().forEach(m.addItem)
+            return m
+        }
     }
-    func makeNSView(context: Context) -> NSView { DragView() }
-    func updateNSView(_ nsView: NSView, context: Context) {}
+    func makeNSView(context: Context) -> NSView { let v = DragView(); v.items = menu; return v }
+    func updateNSView(_ nsView: NSView, context: Context) { (nsView as? DragView)?.items = menu }
 }
 
 /// Windows 3.1/9x edges: light on top/left, dark on bottom/right.
@@ -198,7 +207,7 @@ struct SplashView: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             Color.face
-            resourceImage("splash").resizable().frame(width: 640, height: 336).overlay(WindowDragArea())
+            resourceImage("splash").resizable().frame(width: 640, height: 336).overlay(WindowDragArea(menu: model.menuItems))
             WindowButtons().at(598, 6)
             // Easter egg: click the "8" of "82" eight times to show the release menu.
             Color.clear.contentShape(Rectangle()).frame(width: 66, height: 96).at(95, 130)
@@ -217,6 +226,9 @@ struct SplashView: View {
                 if !model.busy && model.gameInstalled { RetroButton(width: 78, action: { model.run(repair: true) }) { Text("Repair") } }
                 if model.busy { RetroButton(width: 96, action: model.cancel) { Text("Cancel") } }
                 if model.canRetry { RetroButton(width: 96, action: { model.run() }) { Text("Check again") } }
+                if model.canInstall && !model.locationFixed {
+                    RetroButton(width: 118, action: model.chooseLocation) { Text("Change location...") }
+                }
                 if model.canInstall { RetroButton(width: 106, isDefault: true, action: model.install) { Text("Install") } }
                 else { RetroButton(width: 106, isDefault: true, action: model.play) { Text("Play") }.disabled(!model.canPlay) }
             }
