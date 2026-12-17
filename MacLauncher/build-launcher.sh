@@ -5,6 +5,7 @@
 #   MOVIE_KEY=/path/to/movie-mac.key  the Mac movie key (never committed); without it the launcher can't install movies
 #   VERSION=1.0.0                     launcher version
 #   SIGN_IDENTITY=...                 default: the first "Developer ID Application" certificate, else ad-hoc ("-")
+#   SIGN_KEYCHAIN=/path/x.keychain-db look for that certificate only in this keychain (CI imports it into its own)
 #   NOTARY_PROFILE=fp82-notary        keychain profile saved once with `xcrun notarytool store-credentials`
 #   NOTARY_KEY=/path/AuthKey.p8       or an App Store Connect API key instead of the profile (used by GitHub Actions),
 #   NOTARY_KEY_ID, NOTARY_ISSUER_ID   with its key ID and issuer ID
@@ -18,9 +19,12 @@ OUT="${OUT:-build}"
 ASSETS="${ASSETS:-Assets}"
 APP="$OUT/Futureport82 Launcher.app"
 if [ -z "${SIGN_IDENTITY:-}" ]; then
-    SIGN_IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null | sed -n 's/.*"\(Developer ID Application: [^"]*\)".*/\1/p' | head -1)"
+    SIGN_IDENTITY="$(security find-identity -v -p codesigning ${SIGN_KEYCHAIN:+"$SIGN_KEYCHAIN"} 2>/dev/null | sed -n 's/.*"\(Developer ID Application: [^"]*\)".*/\1/p' | head -1)"
     SIGN_IDENTITY="${SIGN_IDENTITY:--}"
 fi
+# The release Mac's runner has no login session, so codesign only finds the certificate if told which keychain.
+KEYCHAIN_ARGS=()
+if [ -n "${SIGN_KEYCHAIN:-}" ]; then KEYCHAIN_ARGS=(--keychain "$SIGN_KEYCHAIN"); fi
 
 swift build -c release --arch arm64 --arch x86_64
 BIN="$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)"
@@ -58,7 +62,7 @@ EOF
 if [ "$SIGN_IDENTITY" = "-" ]; then
     codesign --force --sign - "$APP"
 else
-    codesign --force --options runtime --timestamp --sign "$SIGN_IDENTITY" "$APP"
+    codesign --force --options runtime --timestamp ${KEYCHAIN_ARGS[@]+"${KEYCHAIN_ARGS[@]}"} --sign "$SIGN_IDENTITY" "$APP"
 fi
 codesign --verify --strict "$APP"
 cp "$BIN/fp82-update" "$OUT/"
@@ -102,7 +106,7 @@ cp "$ASSETS/dmg/DS_Store" "$DMG_SRC/.DS_Store"
 hdiutil create -quiet -volname "Futureport '82" -srcfolder "$DMG_SRC" -fs HFS+ -format UDZO -imagekey zlib-level=9 "$DMG"
 rm -rf "$DMG_SRC"
 if [ "$SIGN_IDENTITY" != "-" ]; then
-    codesign --force --timestamp --sign "$SIGN_IDENTITY" "$DMG"
+    codesign --force --timestamp ${KEYCHAIN_ARGS[@]+"${KEYCHAIN_ARGS[@]}"} --sign "$SIGN_IDENTITY" "$DMG"
 fi
 if [ "$NOTARIZED" = yes ]; then
     echo "Notarizing the DMG..."
