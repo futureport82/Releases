@@ -91,6 +91,9 @@ cat > "$PLIST" <<PL
     <key>WorkingDirectory</key><string>$DIR</string>
     <key>ProgramArguments</key><array><string>$DIR/run.sh</string></array>
     <key>EnvironmentVariables</key><dict><key>HOME</key><string>$HOME_DIR</string></dict>
+    <!-- Its own security session: without one, a runner nobody is logged in to can't add the signing keychain
+         to its keychain list, and codesign doesn't find the certificate. -->
+    <key>SessionCreate</key><true/>
     <key>RunAtLoad</key><true/>
     <key>KeepAlive</key><true/>
     <key>ProcessType</key><string>Interactive</string>
