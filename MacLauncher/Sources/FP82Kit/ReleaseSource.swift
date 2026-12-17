@@ -17,6 +17,8 @@ public struct ReleaseInfo: Hashable, Sendable {
 /// A published Mac launcher (launcher-mac.json next to Futureport82Launcher-Mac.zip).
 public struct MacLauncherRelease: Sendable {
     public static let fileName = "launcher-mac.json", zipName = "Futureport82Launcher-Mac.zip"
+    /// The release that holds the current Mac launcher (never marked Latest, so game updates aren't affected).
+    public static let releaseTag = "mac-launcher"
     public let version: String, sha256: String, zip: URL
 }
 
@@ -45,17 +47,19 @@ public final class GitHubSource: ReleaseSource {
         return (data, (resp as? HTTPURLResponse)?.statusCode ?? 0)
     }
 
-    /// The newest Mac launcher: from "Latest" if it has one, else the newest full release with one, else the newest
-    /// pre-release with one (same rule as the game). nil if no release has a launcher yet.
+    /// The newest Mac launcher: from the "mac-launcher" release; else "Latest" if it has one, else the newest full
+    /// release with one, else the newest pre-release with one (same rule as the game). nil if no release has one yet.
     public func latestLauncher() async throws -> MacLauncherRelease? {
         struct File: Decodable { var version: String; var sha256: String }
-        let base = "https://github.com/\(repo)/releases/latest/download/"
-        let (d, s) = try await get(URL(string: base + MacLauncherRelease.fileName)!)
-        if s == 200 {
-            let f = try JSONDecoder().decode(File.self, from: d)
-            return MacLauncherRelease(version: f.version, sha256: f.sha256, zip: URL(string: base + MacLauncherRelease.zipName)!)
+        for base in ["https://github.com/\(repo)/releases/download/\(MacLauncherRelease.releaseTag)/",
+                     "https://github.com/\(repo)/releases/latest/download/"] {
+            let (d, s) = try await get(URL(string: base + MacLauncherRelease.fileName)!)
+            if s == 200 {
+                let f = try JSONDecoder().decode(File.self, from: d)
+                return MacLauncherRelease(version: f.version, sha256: f.sha256, zip: URL(string: base + MacLauncherRelease.zipName)!)
+            }
+            guard s == 404 else { throw URLError(.badServerResponse) }
         }
-        guard s == 404 else { throw URLError(.badServerResponse) }
         struct Asset: Decodable { var name: String; var browser_download_url: String }
         struct Release: Decodable { var draft: Bool; var prerelease: Bool; var assets: [Asset] }
         let (list, ls) = try await get(URL(string: "https://api.github.com/repos/\(repo)/releases?per_page=30")!,
