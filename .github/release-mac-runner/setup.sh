@@ -67,7 +67,8 @@ mkdir -p "$DIR"
 tar -xzf "$TMP/runner.tar.gz" -C "$DIR"
 cp job-guard.sh "$DIR/job-guard.sh"
 chmod 755 "$DIR/job-guard.sh"
-chown -R "$RUNNER_USER:staff" "$HOME_DIR"
+chown "$RUNNER_USER:staff" "$HOME_DIR"
+chown -R "$RUNNER_USER:staff" "$DIR"   # only the runner folder: macOS protects parts of ~/Library
 
 echo "Registering it on $REPO..."
 TOKEN="$(as_me "$GH" api -X POST "repos/$REPO/actions/runners/registration-token" -q .token)"
