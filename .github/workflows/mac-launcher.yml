@@ -14,6 +14,14 @@
 #   NOTARY_KEY_ID       that key's ID
 #   NOTARY_ISSUER_ID    the App Store Connect issuer ID
 #
+#   RUNNER_STATUS_TOKEN a fine-grained token for this repo with "Administration: read only", so the workflow can
+#                       see whether the release Mac is online (optional; without it releases use GitHub's Macs)
+#
+# Where releases build: on the release Mac (a self-hosted runner with the "fp82-release" label, on Nick's Mac) when
+# it's online and free, otherwise straight away on GitHub's Macs. GitHub's Macs are often short of capacity; the
+# release Mac isn't. Pull request and main checks always use GitHub's Macs, so code from other people's pull
+# requests never runs on the release Mac (its runner also refuses any job but a hand-started run on main).
+#
 # build-launcher.sh still works on a Mac with the certificate and a "fp82-notary" notary profile, as a fallback.
 name: Mac launcher
 
@@ -61,9 +69,33 @@ jobs:
             MacLauncher/build/Futureport82Launcher-Mac.dmg
             MacLauncher/build/Futureport82Launcher-Mac.zip
 
-  release:
+  pick-runner:
     if: github.event_name == 'workflow_dispatch'
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
+    environment: mac-signing
+    outputs:
+      runner: ${{ steps.pick.outputs.runner }}
+    steps:
+      - id: pick
+        env:
+          TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
+        run: |
+          # The release Mac first, if it's online and free; otherwise GitHub's Macs, without waiting for it.
+          if [ -n "$TOKEN" ] && curl -fsS -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" \
+               "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runners?per_page=100" \
+             | jq -e '[.runners[] | select(.status == "online" and (.busy | not) and any(.labels[]; .name == "fp82-release"))] | length > 0' > /dev/null
+          then
+            echo 'runner=["self-hosted", "fp82-release"]' >> "$GITHUB_OUTPUT"
+            echo "::notice::Building on the release Mac."
+          else
+            [ -n "$TOKEN" ] || echo "::warning::No RUNNER_STATUS_TOKEN secret, so the release Mac can't be checked."
+            echo 'runner="macos-latest"' >> "$GITHUB_OUTPUT"
+            echo "::notice::The release Mac is offline or busy: building on GitHub's Macs."
+          fi
+
+  release:
+    needs: pick-runner
+    runs-on: ${{ fromJSON(needs.pick-runner.outputs.runner) }}
     environment: mac-signing
     permissions:
       contents: write
@@ -80,6 +112,8 @@ jobs:
         run: |
           if [ -z "$P12" ]; then echo "::error::The mac-signing environment has no MAC_CERT_P12 secret."; exit 1; fi
           KC="$RUNNER_TEMP/signing.keychain-db"; KC_PASS="$(uuidgen)"
+          # The release Mac keeps its keychain list between runs: save it so clean-up can put it back.
+          security list-keychains -d user | tr -d '"' | xargs > "$RUNNER_TEMP/keychains.txt"
           security create-keychain -p "$KC_PASS" "$KC"
           security set-keychain-settings -lut 21600 "$KC"
           security unlock-keychain -p "$KC_PASS" "$KC"
@@ -137,3 +171,4 @@ jobs:
         run: |
           rm -f "$RUNNER_TEMP/movie.key" "$RUNNER_TEMP/notary.p8"
           security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2>/dev/null || true
+          if [ -s "$RUNNER_TEMP/keychains.txt" ]; then security list-keychains -d user -s $(cat "$RUNNER_TEMP/keychains.txt"); fi
