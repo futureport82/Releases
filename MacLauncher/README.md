@@ -50,7 +50,13 @@ builds, and launchers still running from a quarantined download, don't update th
 The `Mac launcher` GitHub workflow builds an unsigned test copy on every pull request and on `main`,
 to catch build breaks.
 
-Releases can also be done from GitHub: Actions > Mac launcher > Run workflow, on `main`. They build on the
+Players download the launcher from its own release, **Mac Launcher <version>** (tag `mac-launcher`); the
+website links to `releases/download/mac-launcher/Futureport82Launcher-Mac.dmg`, which never changes. That release
+is never marked Latest, because game updates read from the Latest release. Launchers look there first for
+updates of themselves.
+
+Releases can also be done from GitHub: Actions > Mac launcher > Run workflow, on `main`, with the new version
+(the release tag defaults to `mac-launcher`). They build on the
 "release Mac" (Nick's Mac, set up with `.github/release-mac-runner/setup.sh`) when it's on, and otherwise straight
 away on GitHub's Macs, which are often short of capacity. The release Mac only takes that hand-started release
 job; pull request checks always run on GitHub's Macs.
