@@ -50,6 +50,11 @@ builds, and launchers still running from a quarantined download, don't update th
 The `Mac launcher` GitHub workflow builds an unsigned test copy on every pull request and on `main`,
 to catch build breaks.
 
+Releases can also be done from GitHub: Actions > Mac launcher > Run workflow, on `main`. They build on the
+"release Mac" (Nick's Mac, set up with `.github/release-mac-runner/setup.sh`) when it's on, and otherwise straight
+away on GitHub's Macs, which are often short of capacity. The release Mac only takes that hand-started release
+job; pull request checks always run on GitHub's Macs.
+
 ## Testing without GitHub
 
     fp82-update --install /tmp/fp82 --dir <builder output> --tag <release folder> --key movie.key
