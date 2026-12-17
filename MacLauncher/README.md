@@ -29,8 +29,14 @@ Then, for each launcher release:
     MOVIE_KEY=/path/to/movie-mac.key VERSION=1.0.0 UPLOAD_TAG=<release tag> ./build-launcher.sh
 
 This builds `build/Futureport82 Launcher.app`, signs it with the first "Developer ID Application"
-certificate in the keychain (or `SIGN_IDENTITY=...`), has Apple notarize it, zips it as
-`build/Futureport82Launcher-Mac.zip` and uploads that to the release. Leave out `UPLOAD_TAG` to only build.
+certificate in the keychain (or `SIGN_IDENTITY=...`), has Apple notarize it, and packs it two ways:
+`build/Futureport82Launcher-Mac.dmg` for new players (it opens to a window where they drag the launcher onto
+Applications) and `build/Futureport82Launcher-Mac.zip`, which installed launchers download to update themselves.
+Both go on the release. Leave out `UPLOAD_TAG` to only build.
+
+The DMG window's look lives in `Assets/dmg`: `background.png` (drawn by `make-background.swift`) and `DS_Store`
+(Finder's layout: window size, background and icon positions, written by `make-ds-store.py`). Rerun those two
+only if you change the look; building just copies them in.
 Without a Developer ID it's ad-hoc signed and not notarized, which is fine for testing. The movie key is
 never committed; without it the launcher can't install the game's movies.
 
@@ -54,4 +60,9 @@ from that GitHub release (pre-releases too) instead of the latest one; the launc
 
 To make a test launcher that installs from one pre-release when double-clicked (no `--tag` needed), add `PIN_TAG=<tag>` to the release command. Leave it out for real releases, so the launcher keeps following the latest release.
 
-The launcher installs the latest release by default. Click the "8" of "82" eight times to show a **Release** menu (bottom right); testers can pick any other release that has Mac files, including pre-releases (marked "test").
+The launcher installs the latest release by default. Click the "8" of "82" eight times to show a **Release** menu (bottom left); testers can pick any other release that has Mac files, including pre-releases (marked "test").
+
+The launcher remembers that pick. It goes back to following the latest release on its own when a newer full
+release comes out, when the picked release is made a full release, or when it's deleted; or pick "Latest".
+So a pre-release with Mac files works as an early rollout: only testers who pick it get it, until it's made
+a full release and everyone does.
