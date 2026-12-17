@@ -70,6 +70,11 @@ chmod 755 "$DIR/job-guard.sh"
 chown "$RUNNER_USER:staff" "$HOME_DIR"
 chown -R "$RUNNER_USER:staff" "$DIR"   # only the runner folder: macOS protects parts of ~/Library
 
+if [ -f "$DIR/.runner" ]; then
+    echo "Removing the earlier registration..."
+    TOKEN="$(as_me "$GH" api -X POST "repos/$REPO/actions/runners/remove-token" -q .token)"
+    sudo -u "$RUNNER_USER" -H bash -c "cd '$DIR' && ./config.sh remove --token '$TOKEN'" >/dev/null
+fi
 echo "Registering it on $REPO..."
 TOKEN="$(as_me "$GH" api -X POST "repos/$REPO/actions/runners/registration-token" -q .token)"
 sudo -u "$RUNNER_USER" -H bash -c "cd '$DIR' && ./config.sh --unattended --replace --url 'https://github.com/$REPO' \
