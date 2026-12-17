@@ -22,6 +22,10 @@ final class LauncherModel: ObservableObject {
     // Release menu: nil follows the latest release; testers can pick another one.
     @Published var releases: [ReleaseInfo] = []
     @Published var chosenTag: String?
+    /// A tester's pick is remembered between launches, unless the build or --tag pins a release.
+    let pinned: Bool
+    /// The remembered pick has been checked against GitHub this run.
+    var pickChecked = false
     // Setup screen (shown while files are being installed)
     @Published var showSetup = false
     @Published var heading = ""
@@ -45,6 +49,9 @@ final class LauncherModel: ObservableObject {
     var reloadWhenDriveReturns = false
 
     static let locationKey = "InstallLocation"
+    /// The release a tester picked, and the newest full release when they picked it: once a newer full release
+    /// comes out (or the pick is deleted or becomes a full release), the launcher goes back to following the latest.
+    static let pickKey = "ChosenRelease", pickLatestKey = "ChosenReleaseLatest"
     static let defaultInstallDir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("Futureport82")
 
@@ -59,8 +66,11 @@ final class LauncherModel: ObservableObject {
             ?? Self.defaultInstallDir
         if let dir = arg("--dir") {            // dev/test: a folder of builder output instead of GitHub
             source = DirectorySource(root: URL(fileURLWithPath: dir), tag: arg("--tag") ?? "")
+            pinned = true
         } else {
-            let tag = arg("--tag") ?? Bundle.main.object(forInfoDictionaryKey: "FP82ReleaseTag") as? String  // test builds pin their release
+            let pin = arg("--tag") ?? Bundle.main.object(forInfoDictionaryKey: "FP82ReleaseTag") as? String  // test builds pin their release
+            pinned = pin != nil
+            let tag = pin ?? UserDefaults.standard.string(forKey: Self.pickKey)
             source = GitHubSource(repo: arg("--repo") ?? Self.defaultRepo, tag: tag)
             chosenTag = tag
         }
@@ -129,7 +139,38 @@ final class LauncherModel: ObservableObject {
         guard let github = source as? GitHubSource, !busy, tag != chosenTag else { return }
         chosenTag = tag
         github.tag = tag
+        if !pinned {
+            // Picking the newest full release is the same as picking Latest.
+            let latestFull = releases.first { !$0.prerelease }?.tag
+            if let tag, tag != latestFull {
+                UserDefaults.standard.set(tag, forKey: Self.pickKey)
+                UserDefaults.standard.set(latestFull, forKey: Self.pickLatestKey)
+            } else {
+                forgetPick()
+            }
+            pickChecked = true
+        }
         run()
+    }
+
+    func forgetPick() {
+        UserDefaults.standard.removeObject(forKey: Self.pickKey)
+        UserDefaults.standard.removeObject(forKey: Self.pickLatestKey)
+    }
+
+    /// A pick remembered from an earlier run lasts until a newer full release comes out, or the picked release
+    /// becomes a full release or is deleted; then the launcher follows the latest release again.
+    func checkRememberedPick() async {
+        guard !pinned, !pickChecked, let github = source as? GitHubSource, let tag = chosenTag else { return }
+        guard let list = try? await github.macReleases() else { return }   // offline: keep the pick for now
+        pickChecked = true
+        releases = list
+        let latestFull = list.first { !$0.prerelease }?.tag
+        if tag == latestFull || !list.contains(where: { $0.tag == tag }) || latestFull != UserDefaults.standard.string(forKey: Self.pickLatestKey) {
+            forgetPick()
+            chosenTag = nil
+            github.tag = nil
+        }
     }
 
     var chosenName: String {
@@ -151,6 +192,7 @@ final class LauncherModel: ObservableObject {
             hookProgress()
         }
         setState("Checking for updates...", busy: true)
+        await checkRememberedPick()
         do {
             let manifest: Manifest
             do {

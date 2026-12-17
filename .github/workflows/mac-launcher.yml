@@ -2,8 +2,8 @@
 #
 # check:   on pull requests and pushes to main, builds an ad-hoc signed test copy (no secrets) and self-tests it.
 # release: run by hand (Actions > Mac launcher > Run workflow, on main). Builds, signs with the Developer ID,
-#          notarizes, and uploads Futureport82Launcher-Mac.zip and launcher-mac.json to a release, so installed
-#          launchers update themselves.
+#          notarizes, and uploads Futureport82Launcher-Mac.dmg (for new players), Futureport82Launcher-Mac.zip and
+#          launcher-mac.json (so installed launchers update themselves) to a release.
 #
 # The release job's secrets live in the "mac-signing" environment (Settings > Environments), which only main can
 # use and which waits for an admin's approval, so no pull request or other branch can read them:
@@ -57,7 +57,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Futureport82Launcher-Mac-test-${{ github.run_number }}
-          path: MacLauncher/build/Futureport82Launcher-Mac.zip
+          path: |
+            MacLauncher/build/Futureport82Launcher-Mac.dmg
+            MacLauncher/build/Futureport82Launcher-Mac.zip
 
   release:
     if: github.event_name == 'workflow_dispatch'
@@ -122,10 +124,13 @@ jobs:
           # Players' launchers must open without a Gatekeeper warning: refuse anything not notarized.
           xcrun stapler validate "$APP"
           spctl --assess --type execute "$APP"
+          DMG=build/Futureport82Launcher-Mac.dmg
+          xcrun stapler validate "$DMG"
+          spctl --assess --type open --context context:primary-signature "$DMG"
           ZIP=build/Futureport82Launcher-Mac.zip
           # launcher-mac.json tells installed launchers there's a newer one (they update themselves).
           printf '{"version":"%s","sha256":"%s"}\n' "$VERSION" "$(shasum -a 256 "$ZIP" | cut -d' ' -f1)" > build/launcher-mac.json
-          gh release upload "$TAG" "$ZIP" build/launcher-mac.json -R "$GITHUB_REPOSITORY" --clobber
+          gh release upload "$TAG" "$DMG" "$ZIP" build/launcher-mac.json -R "$GITHUB_REPOSITORY" --clobber
 
       - name: Clean up keys
         if: always()
