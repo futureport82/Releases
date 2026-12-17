@@ -156,6 +156,7 @@ jobs:
           TAG: ${{ inputs.tag }}
           GH_TOKEN: ${{ github.token }}
         run: |
+          export PATH="/opt/homebrew/bin:$PATH"   # gh on the release Mac (GitHub's Macs have it already)
           APP="build/Futureport82 Launcher.app"
           # Players' launchers must open without a Gatekeeper warning: refuse anything not notarized.
           xcrun stapler validate "$APP"

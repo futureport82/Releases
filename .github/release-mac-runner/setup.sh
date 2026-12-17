@@ -67,13 +67,19 @@ mkdir -p "$DIR"
 tar -xzf "$TMP/runner.tar.gz" -C "$DIR"
 cp job-guard.sh "$DIR/job-guard.sh"
 chmod 755 "$DIR/job-guard.sh"
-chown -R "$RUNNER_USER:staff" "$HOME_DIR"
+chown "$RUNNER_USER:staff" "$HOME_DIR"
+chown -R "$RUNNER_USER:staff" "$DIR"   # only the runner folder: macOS protects parts of ~/Library
 
+if [ -f "$DIR/.runner" ]; then
+    echo "Removing the earlier registration..."
+    TOKEN="$(as_me "$GH" api -X POST "repos/$REPO/actions/runners/remove-token" -q .token)"
+    sudo -u "$RUNNER_USER" -H bash -c "cd '$DIR' && ./config.sh remove --token '$TOKEN'" >/dev/null
+fi
 echo "Registering it on $REPO..."
 TOKEN="$(as_me "$GH" api -X POST "repos/$REPO/actions/runners/registration-token" -q .token)"
 sudo -u "$RUNNER_USER" -H bash -c "cd '$DIR' && ./config.sh --unattended --replace --url 'https://github.com/$REPO' \
     --token '$TOKEN' --name '$(scutil --get LocalHostName)-release' --labels '$LABEL' --work _work" >/dev/null
-# The runner reads these on start: the job guard, and a PATH with Homebrew's gh.
+# The runner reads these on start: the job guard, and a PATH with Homebrew's gh (also set in the plist below).
 sudo -u "$RUNNER_USER" bash -c "cat > '$DIR/.env'" <<ENV
 ACTIONS_RUNNER_HOOK_JOB_STARTED=$DIR/job-guard.sh
 LANG=en_US.UTF-8
@@ -90,7 +96,13 @@ cat > "$PLIST" <<PL
     <key>GroupName</key><string>staff</string>
     <key>WorkingDirectory</key><string>$DIR</string>
     <key>ProgramArguments</key><array><string>$DIR/run.sh</string></array>
-    <key>EnvironmentVariables</key><dict><key>HOME</key><string>$HOME_DIR</string></dict>
+    <key>EnvironmentVariables</key><dict>
+        <key>HOME</key><string>$HOME_DIR</string>
+        <key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    </dict>
+    <!-- Its own security session: without one, a runner nobody is logged in to can't add the signing keychain
+         to its keychain list, and codesign doesn't find the certificate. -->
+    <key>SessionCreate</key><true/>
     <key>RunAtLoad</key><true/>
     <key>KeepAlive</key><true/>
     <key>ProcessType</key><string>Interactive</string>
